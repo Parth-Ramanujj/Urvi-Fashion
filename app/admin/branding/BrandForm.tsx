@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { AlertTriangle, ImagePlus, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Copy, ImagePlus, Smartphone, Trash2 } from "lucide-react";
 import { useApp } from "@/components/Providers";
 import { FONT_PRESETS, isHex, memberProgram, palette, type Brand, type FontPreset } from "@/lib/brand";
 import { saveBrand } from "@/lib/brand-admin";
@@ -25,6 +25,61 @@ function IconTile({ src, name, primary, size = 64 }: { src?: string; name: strin
     : <span style={{ width: size, height: size, background: `linear-gradient(135deg, ${p[500]}, ${p[700]})`, fontSize: size * 0.55 }} className="grid place-items-center rounded-2xl font-extrabold text-white shadow">{(name.trim()[0] ?? "S").toUpperCase()}</span>;
 }
 
+const ICON_PENDING = "appIconPending";
+
+/** Copyable command line. */
+function Cmd({ text }: { text: string }) {
+  const { toast } = useApp();
+  return (
+    <div className="mt-1.5 flex items-start gap-2 rounded-lg bg-zinc-900 px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-100">
+      <code className="flex-1 break-all">{text}</code>
+      <button type="button" aria-label="Copy command" className="shrink-0 rounded p-1 hover:bg-white/10"
+        onClick={() => navigator.clipboard.writeText(text).then(() => toast("Copied"), () => toast("Could not copy", "err"))}>
+        <Copy className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The phone's home-screen icon is built into the mobile app, so it can't change live like the logo, colours and
+ * banners. These are the exact steps to ship it; highlighted after the icon was changed until marked done.
+ */
+function AppIconSteps({ b, pending, onDone }: { b: Brand; pending: boolean; onDone: () => void }) {
+  const [origin, setOrigin] = useState("https://your-store.com");
+  useEffect(() => setOrigin(window.location.origin), []);
+  // Same App ID every time (Play Store identifies the app by it); defaults to com.<storename>.app like setup does.
+  const appId = b.android?.packageName || `com.${b.name.toLowerCase().replace(/[^a-z0-9]/g, "") || "store"}.app`;
+  return (
+    <details open={pending} className={`rounded-xl border p-4 text-sm ${pending ? "border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30" : "border-zinc-200 dark:border-zinc-800"}`}>
+      <summary className="flex cursor-pointer items-center gap-2 font-semibold">
+        {pending ? <AlertTriangle className="size-4 text-amber-600" /> : <Smartphone className="size-4 text-zinc-500" />}
+        {pending ? "App icon changed — update the mobile app to show it" : "How to change the mobile app icon"}
+      </summary>
+      <div className="mt-3 space-y-3 text-zinc-700 dark:text-zinc-300">
+        <p className="text-xs">Logo, colours, fonts, banners, products and prices update in the app <b>automatically</b>. Only the
+          <b> home-screen app icon</b> is built into the app (an Android/iOS rule), so a new icon needs an app update:</p>
+        <ol className="list-decimal space-y-3 pl-5 text-xs">
+          <li>On the laptop, open <b>PowerShell</b> in the project&apos;s <code>mobile</code> folder.</li>
+          <li>Raise the app version in <code>mobile/pubspec.yaml</code> (Play Store needs a higher number every update), e.g.
+            <code> version: 1.0.0+1</code> → <code>version: 1.0.1+2</code>.</li>
+          <li>Download this icon into the app and regenerate all icon sizes:
+            <Cmd text={`.\\setup.ps1 -Name "${b.name}" -AppId "${appId}" -Api "${origin}"`} /></li>
+          <li>Build the Play Store file:
+            <Cmd text="flutter build appbundle --dart-define-from-file=env.json" /></li>
+          <li>In <b>Google Play Console</b> → your app → <b>Production → Create new release</b>, upload
+            <code> mobile/build/app/outputs/bundle/release/app-release.aab</code> and roll it out.</li>
+          <li>Customers see the new icon after the app updates on their phone (usually within a day).</li>
+        </ol>
+        <p className="text-xs text-zinc-500">Testing on your own phone instead: connect it by USB and run
+          <code> flutter build apk --release --dart-define-from-file=env.json</code>, then
+          <code> adb install -r build/app/outputs/flutter-apk/app-release.apk</code>.</p>
+        {pending && <button type="button" onClick={onDone} className="btn-primary py-2 text-xs"><Check className="size-4" />Done — app updated</button>}
+      </div>
+    </details>
+  );
+}
+
 export default function BrandForm({ initial }: { initial: Brand }) {
   const { toast } = useApp();
   const router = useRouter();
@@ -34,6 +89,10 @@ export default function BrandForm({ initial }: { initial: Brand }) {
   const [removeLogo, setRemoveLogo] = useState(false);
   const [removeIcon, setRemoveIcon] = useState(false);
   const [pending, start] = useTransition();
+  // Remembered in this browser until the admin confirms the app was rebuilt with the new icon.
+  const [iconPending, setIconPending] = useState(false);
+  useEffect(() => setIconPending(localStorage.getItem(ICON_PENDING) === "1"), []);
+  const markIcon = (v: boolean) => { setIconPending(v); if (v) localStorage.setItem(ICON_PENDING, "1"); else localStorage.removeItem(ICON_PENDING); };
   const set = <K extends keyof Brand>(k: K, v: Brand[K]) => setB((x) => ({ ...x, [k]: v }));
   const setIn = <K extends "contact" | "legal" | "announcement">(k: K, patch: Partial<Brand[K]>) => setB((x) => ({ ...x, [k]: { ...x[k], ...patch } }));
 
@@ -55,8 +114,10 @@ export default function BrandForm({ initial }: { initial: Brand }) {
     if (removeIcon) fd.set("removeIcon", "1");
     const r = await saveBrand(fd);
     if (!r.ok) return toast(r.error, "err");
+    const iconChanged = !!iconFile || removeIcon;
     setB(r.data); setLogoFile(null); setIconFile(null); setRemoveLogo(false); setRemoveIcon(false);
-    toast("Branding saved — the whole store is updated");
+    if (iconChanged) markIcon(true);
+    toast(iconChanged ? "Saved. Follow the steps below to update the app icon on phones." : "Branding saved — the whole store is updated");
     router.refresh();
   });
 
@@ -93,6 +154,7 @@ export default function BrandForm({ initial }: { initial: Brand }) {
               <IconTile src={iconUrl} name={b.name} primary={pal[500]} />)}
           </div>
           {!iconUrl && <p className="text-xs text-zinc-500">No icon uploaded: the app icon and favicon are generated from your first letter on the brand colour (shown above).</p>}
+          <AppIconSteps b={b} pending={iconPending} onDone={() => markIcon(false)} />
         </Section>
 
         <Section title="Look">

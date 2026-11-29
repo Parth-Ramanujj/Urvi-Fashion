@@ -60,6 +60,30 @@ if (Test-Path $plist) {
 }
 
 flutter pub get
+
+# 5. App icon = the store's icon from Admin → Branding. Launcher icons are baked into the app, so after changing
+#    the icon in admin, re-run this script and publish an update. (Logo, colours, banners etc. update live.)
+New-Item -ItemType Directory -Force assets | Out-Null
+try {
+  Invoke-WebRequest "$Api/icons/512" -OutFile assets/app_icon.png -UseBasicParsing
+  Add-Type -AssemblyName System.Drawing
+  $bmp = [System.Drawing.Bitmap]::FromFile((Resolve-Path assets/app_icon.png).Path)
+  $px = $bmp.GetPixel(4, 4); $bmp.Dispose()
+  $bg = '#{0:x2}{1:x2}{2:x2}' -f $px.R, $px.G, $px.B
+  # Adaptive icon: same image, inset so round/squircle masks never cut the logo; corners filled with its own colour.
+  Save-Text flutter_launcher_icons.yaml @"
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/app_icon.png"
+  adaptive_icon_background: "$bg"
+  adaptive_icon_foreground: "assets/app_icon.png"
+  adaptive_icon_foreground_inset: 16
+  remove_alpha_ios: true
+"@
+  dart run flutter_launcher_icons
+  if ($LASTEXITCODE) { throw "icon generator failed" }
+} catch { Write-Warning "App icon not updated: $_" }
 Write-Host "`nDone: '$Name' ($AppId) -> $Api"
 Write-Host "Run on phone/emulator:  flutter run --dart-define-from-file=env.json"
 Write-Host "Build Play Store file:  flutter build appbundle --dart-define-from-file=env.json"

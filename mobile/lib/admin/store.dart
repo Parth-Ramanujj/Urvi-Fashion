@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../api.dart';
@@ -534,9 +535,115 @@ class _AdminBrandingState extends State<AdminBranding> {
                 'files': files
               }
             ]),
-        'Branding saved — the app updates for everyone');
+        icon != null || removeIcon
+            ? 'Saved. Follow the steps below to update the app icon on phones.'
+            : 'Branding saved — the app updates for everyone');
+    if (ok && (icon != null || removeIcon)) {
+      Api.prefs.setBool('appIconPending', true);
+      icon = null;
+      removeIcon = false;
+    }
     if (mounted) setState(() => busy = false);
     if (ok) app.refresh();
+  }
+
+  /// The home-screen icon is built into the app, so a new icon needs an app update. Exact steps, with copy buttons.
+  Widget _iconSteps(Map<String, dynamic> b) {
+    final pending = Api.prefs.getBool('appIconPending') ?? false;
+    final t = Theme.of(context).textTheme;
+    final appId = '${b['android']?['packageName'] ?? ''}'.isNotEmpty
+        ? '${b['android']['packageName']}'
+        : 'com.${'${b['name']}'.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')}.app';
+    Widget cmd(String text) => Container(
+          margin: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+          decoration: BoxDecoration(
+              color: const Color(0xFF18181B),
+              borderRadius: BorderRadius.circular(8)),
+          child: Row(children: [
+            Expanded(
+                child: Text(text,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontFamily: 'monospace',
+                        fontSize: 11))),
+            IconButton(
+              icon: const Icon(Icons.copy, size: 16, color: Colors.white),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: text));
+                toast(context, 'Copied');
+              },
+            ),
+          ]),
+        );
+    Widget step(int n, String text, [String? command]) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CircleAvatar(
+                radius: 11,
+                child: Text('$n', style: const TextStyle(fontSize: 11))),
+            const SizedBox(width: 10),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(text, style: t.bodySmall),
+                  if (command != null) cmd(command)
+                ])),
+          ]),
+        );
+    return Card(
+      color: pending ? const Color(0xFFFFFBEB) : null,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+              color: pending
+                  ? const Color(0xFFFCD34D)
+                  : Theme.of(context).colorScheme.outlineVariant)),
+      child: ExpansionTile(
+        initiallyExpanded: pending,
+        shape: const Border(),
+        leading: Icon(pending ? Icons.warning_amber_rounded : Icons.smartphone,
+            color: pending ? const Color(0xFFD97706) : null),
+        title: Text(
+            pending
+                ? 'App icon changed — update the app'
+                : 'How to change the app icon',
+            style: t.titleSmall
+                ?.copyWith(color: pending ? const Color(0xFF92400E) : null)),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        children: [
+          Text(
+              'Logo, colours, fonts, banners, products and prices update in the app automatically. Only the home-screen '
+              'app icon is built into the app (Android/iOS rule), so a new icon needs an app update:',
+              style: t.bodySmall),
+          const SizedBox(height: 12),
+          step(1,
+              "On the laptop, open PowerShell in the project's mobile folder."),
+          step(2,
+              'Raise the version in mobile/pubspec.yaml (Play Store needs a higher number), e.g. 1.0.0+1 → 1.0.1+2.'),
+          step(3, 'Download this icon into the app and make all icon sizes:',
+              '.\\setup.ps1 -Name "${b['name']}" -AppId "$appId" -Api "$apiBase"'),
+          step(4, 'Build the Play Store file:',
+              'flutter build appbundle --dart-define-from-file=env.json'),
+          step(5,
+              'Play Console → your app → Production → Create new release → upload mobile/build/app/outputs/bundle/release/app-release.aab → roll out.'),
+          step(6,
+              'Customers see the new icon after the app updates on their phone.'),
+          if (pending)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                onPressed: () =>
+                    setState(() => Api.prefs.remove('appIconPending')),
+                icon: const Icon(Icons.check),
+                label: const Text('Done — app updated'),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _imagePick(String label, String? current, XFile? picked, bool removed,
@@ -573,6 +680,7 @@ class _AdminBrandingState extends State<AdminBranding> {
     return Scaffold(
       appBar: AppBar(title: const Text('Branding')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        _iconSteps(b),
         Section(title: 'Logo & icon', children: [
           _imagePick(
               'Wide logo (header, invoice)',

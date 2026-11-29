@@ -18,13 +18,16 @@ class HomeScreen extends StatelessWidget {
     final free = c['freeAbove'] ?? 0;
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 16,
+        titleSpacing: 12,
+        toolbarHeight: 68,
         title: (b['logo'] ?? '').isNotEmpty
             ? SizedBox(
-                height: 34,
-                width: 160,
+                height: 54,
+                width: 200,
                 child: NetImg(b['logo'],
-                    fit: BoxFit.contain, alignment: Alignment.centerLeft))
+                    fit: BoxFit.contain,
+                    alignment: Alignment.centerLeft,
+                    background: false))
             : Text(b['name'], style: t.headlineSmall),
         actions: [
           IconButton(

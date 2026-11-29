@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'screens/account.dart';
@@ -11,6 +14,8 @@ import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Shop layouts are designed for portrait (like most shopping apps).
+  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await Api.init();
   app.load();
   runApp(const StoreApp());
@@ -55,7 +60,33 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
+  Timer? _poll;
+
+  // Admin changes (brand, logo, banners, categories, prices) show up without restarting the app:
+  // re-check when the app comes back to the front, and every 30 s while it is open.
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed)
+        app.refresh();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) app.refresh();
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   static Widget _live(Widget Function() page) => RepaintBoundary(
       child: ListenableBuilder(listenable: app, builder: (_, __) => page()));
 

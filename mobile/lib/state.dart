@@ -40,12 +40,20 @@ class AppState extends ChangeNotifier {
 
   Future<void> refresh() async {
     try {
-      config = Map<String, dynamic>.from(await Api.get('config'));
+      final fresh = Map<String, dynamic>.from(await Api.get('config'));
+      // Only rebuild the screens when something actually changed (the 30 s check usually finds nothing new).
+      final changed = config == null ||
+          jsonEncode({...fresh, 'version': 0}) !=
+              jsonEncode({...config!, 'version': 0});
+      config = fresh;
+      final hadError = error != null;
       error = null;
+      if (changed || hadError) notifyListeners();
     } catch (e) {
+      if (error == '$e') return;
       error = '$e';
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   void goTab(int i) => tab.value = i;

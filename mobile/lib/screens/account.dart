@@ -482,9 +482,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       children: [
                         (b['logo'] ?? '').isNotEmpty
                             ? Container(
-                                height: 44,
+                                height: 68,
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
+                                    horizontal: 12, vertical: 8),
                                 decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(10)),
