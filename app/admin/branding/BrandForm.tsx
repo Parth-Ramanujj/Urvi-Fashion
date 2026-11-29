@@ -80,6 +80,73 @@ function AppIconSteps({ b, pending, onDone }: { b: Brand; pending: boolean; onDo
   );
 }
 
+/** Search settings + a live preview of how the store looks in Google. Everything is per store (white-label). */
+function SeoSection({ b, setDescription, setSeo }: { b: Brand; setDescription: (v: string) => void; setSeo: (p: Partial<NonNullable<Brand["seo"]>>) => void }) {
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+  const seo = b.seo ?? { title: "", keywords: "", google: "", bing: "" };
+  const title = seo.title || `${b.name} — ${b.tagline}`;
+  return (
+    <Section title="SEO (Google search)">
+      <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900" aria-label="Google preview">
+        <p className="text-xs text-zinc-500">{origin.replace(/^https?:\/\//, "")}</p>
+        <p className="mt-0.5 truncate text-lg text-[#1a0dab] dark:text-[#8ab4f8]">{title.length > 60 ? `${title.slice(0, 60)}…` : title}</p>
+        <p className="line-clamp-2 text-sm text-zinc-600 dark:text-zinc-400">{b.description || "Add a description below."}</p>
+      </div>
+      <Field label={`Google title (${title.length}/60)`} hint="Leave empty to use “Store name — Tagline”. Keep it under 60 characters with your main keyword, e.g. “Urvi Fashion — Kids Ethnic Wear in Harij”.">
+        <input className="input" value={seo.title} maxLength={70} placeholder={`${b.name} — ${b.tagline}`} onChange={(e) => setSeo({ title: e.target.value })} />
+      </Field>
+      <Field label={`Description (${b.description.length}/160)`} hint="Shown under the title in Google and in WhatsApp/Facebook link previews. 120–160 characters works best.">
+        <textarea className="input" rows={3} value={b.description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />
+      </Field>
+      <Field label="Keywords" hint="Comma-separated words customers search for, e.g. lehenga choli for girls, kids ethnic wear, plazo set.">
+        <input className="input" value={seo.keywords} maxLength={200} onChange={(e) => setSeo({ keywords: e.target.value })} />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Google Search Console code" hint="Search Console → Add property → HTML tag → paste the code (or the whole tag).">
+          <input className="input font-mono text-xs" value={seo.google} maxLength={300} onChange={(e) => setSeo({ google: e.target.value })} />
+        </Field>
+        <Field label="Bing Webmaster code" hint="Bing Webmaster Tools → Add site → HTML meta tag → paste it.">
+          <input className="input font-mono text-xs" value={seo.bing} maxLength={300} onChange={(e) => setSeo({ bing: e.target.value })} />
+        </Field>
+      </div>
+      <div className="space-y-4 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+        <div>
+          <p className="font-semibold">Local shop (Google Maps &amp; &ldquo;near me&rdquo; searches)</p>
+          <p className="text-xs text-zinc-500">Hidden data for Google only — nothing here is shown on the website or app. Fill it exactly as on your Google Business Profile.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Shop type">
+            <select className="input" value={seo.type ?? "ClothingStore"} onChange={(e) => setSeo({ type: e.target.value as "ClothingStore" })}>
+              <option value="ClothingStore">Clothing store</option>
+              <option value="ShoeStore">Shoe store</option>
+              <option value="Store">General store</option>
+            </select>
+          </Field>
+          <Field label="Price range" hint="₹ cheap · ₹₹ mid · ₹₹₹ premium"><input className="input" value={seo.priceRange ?? ""} maxLength={20} placeholder="₹₹" onChange={(e) => setSeo({ priceRange: e.target.value })} /></Field>
+          <div className="sm:col-span-2"><Field label="Street address"><input className="input" value={seo.street ?? ""} maxLength={200} placeholder="Shop no., road, landmark" onChange={(e) => setSeo({ street: e.target.value })} /></Field></div>
+          <Field label="City / town"><input className="input" value={seo.city ?? ""} maxLength={60} placeholder="Harij" onChange={(e) => setSeo({ city: e.target.value })} /></Field>
+          <Field label="City in Gujarati" hint="So Gujarati searches (કપડાની દુકાન હારીજ) find you"><input className="input" value={seo.cityLocal ?? ""} maxLength={60} placeholder="હારીજ" onChange={(e) => setSeo({ cityLocal: e.target.value })} /></Field>
+          <Field label="State"><input className="input" value={seo.region ?? ""} maxLength={60} placeholder="Gujarat" onChange={(e) => setSeo({ region: e.target.value })} /></Field>
+          <Field label="PIN code"><input className="input" inputMode="numeric" value={seo.postalCode ?? ""} maxLength={6} onChange={(e) => setSeo({ postalCode: e.target.value })} /></Field>
+          <Field label="Opening hours" hint="Mo Tu We Th Fr Sa Su; e.g. Mo-Sa 09:30-21:00, Su 10:00-14:00"><input className="input font-mono text-xs" value={seo.hours ?? ""} maxLength={120} onChange={(e) => setSeo({ hours: e.target.value })} /></Field>
+          <Field label="Latitude" hint="Google Maps → long-press your shop → copy the first number"><input className="input font-mono text-xs" value={seo.lat ?? ""} maxLength={20} onChange={(e) => setSeo({ lat: e.target.value })} /></Field>
+          <Field label="Longitude" hint="…and the second number"><input className="input font-mono text-xs" value={seo.lng ?? ""} maxLength={20} onChange={(e) => setSeo({ lng: e.target.value })} /></Field>
+          <div className="sm:col-span-2"><Field label="Google Maps link" hint="Google Maps → your shop → Share → Copy link"><input className="input" value={seo.mapUrl ?? ""} maxLength={400} onChange={(e) => setSeo({ mapUrl: e.target.value })} /></Field></div>
+          <div className="sm:col-span-2"><Field label="Areas you serve / deliver to" hint="Comma separated. Only places you really serve."><input className="input" value={seo.areas ?? ""} maxLength={300} placeholder="Harij, Patan, Sami, Radhanpur, Chanasma" onChange={(e) => setSeo({ areas: e.target.value })} /></Field></div>
+          <div className="sm:col-span-2"><Field label="Other names / spellings" hint="How people may type your shop name, in any language. Comma separated."><input className="input" value={seo.altNames ?? ""} maxLength={300} placeholder={`${b.name} Harij, ઉર્વી ફેશન, उर्वी फैशन`} onChange={(e) => setSeo({ altNames: e.target.value })} /></Field></div>
+          <Field label="Google Analytics 4 ID" hint="analytics.google.com → Admin → Data streams → Measurement ID"><input className="input font-mono text-xs" value={seo.ga4 ?? ""} maxLength={20} placeholder="G-XXXXXXXXXX" onChange={(e) => setSeo({ ga4: e.target.value })} /></Field>
+        </div>
+      </div>
+      <p className="text-xs text-zinc-500">
+        Automatic for every store: sitemap at <a className="underline" href="/sitemap.xml" target="_blank">/sitemap.xml</a> (all products and categories),
+        <a className="underline" href="/robots.txt" target="_blank"> /robots.txt</a>, product rich results (price, stock, rating), breadcrumbs, and
+        Google search box. After verifying in Search Console, submit <code>{origin}/sitemap.xml</code> there.
+      </p>
+    </Section>
+  );
+}
+
 export default function BrandForm({ initial }: { initial: Brand }) {
   const { toast } = useApp();
   const router = useRouter();
@@ -189,8 +256,9 @@ export default function BrandForm({ initial }: { initial: Brand }) {
           <Toggle label="Announcement bar at the top of the store" on={b.announcement.enabled} onChange={(v) => setIn("announcement", { enabled: v })} />
           <Field label="Announcement text"><input className="input" value={b.announcement.text} maxLength={140} onChange={(e) => setIn("announcement", { text: e.target.value })} /></Field>
           <Field label="Footer about text"><textarea className="input" rows={2} value={b.footerAbout} maxLength={300} onChange={(e) => set("footerAbout", e.target.value)} /></Field>
-          <Field label="SEO description" hint="Shown in Google results and link previews"><textarea className="input" rows={2} value={b.description} maxLength={200} onChange={(e) => set("description", e.target.value)} /></Field>
         </Section>
+
+        <SeoSection b={b} setDescription={(v) => set("description", v)} setSeo={(patch) => setB((x) => ({ ...x, seo: { title: "", keywords: "", google: "", bing: "", ...x.seo, ...patch } }))} />
 
         <Section title="Contact & legal">
           <div className="grid gap-4 sm:grid-cols-2">

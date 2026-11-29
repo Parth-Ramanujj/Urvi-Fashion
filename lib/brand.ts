@@ -36,6 +36,25 @@ export interface Brand {
    * trusts the app and opens it full-screen instead of showing a URL bar.
    */
   android: { packageName: string; sha256: string[] };
+  /** Search-engine settings (Admin → Branding → SEO). Empty title/keywords fall back to name + tagline / description. */
+  seo?: {
+    title: string; keywords: string; google: string; bing: string;
+    /** Local business details for Google (Maps / "near me"). Only used in hidden structured data, never shown. */
+    type?: "ClothingStore" | "ShoeStore" | "Store";
+    street?: string; city?: string; region?: string; postalCode?: string;
+    /** Town name in the local language (હારીજ) for Gujarati searches. */
+    cityLocal?: string;
+    lat?: string; lng?: string; mapUrl?: string;
+    /** schema.org opening hours, e.g. "Mo-Su 09:30-21:30". */
+    hours?: string;
+    /** Towns served, comma separated (Harij, Patan, Sami…). */
+    areas?: string;
+    /** Other names/spellings people search, comma separated (ઉર્વી ફેશન, उर्वी फैशन…). */
+    altNames?: string;
+    priceRange?: string;
+    /** Google Analytics 4 measurement ID (G-XXXX). */
+    ga4?: string;
+  };
 }
 
 export const DEFAULT_BRAND: Brand = {
@@ -56,6 +75,7 @@ export const DEFAULT_BRAND: Brand = {
   coinName: "coins",
   showDemoLogins: true,
   android: { packageName: "", sha256: [] },
+  seo: { title: "", keywords: "", google: "", bing: "" },
 };
 
 /** Brand for a fresh (non-demo) store: neutral copy, name from setup. */
@@ -95,3 +115,13 @@ export function iconVersion(b: Pick<Brand, "icon" | "primary" | "name" | "wordma
   for (const ch of `${b.icon ?? ""}|${b.primary}|${b.name}|${b.wordmarkDot}`) h = (h * 31 + ch.charCodeAt(0)) | 0;
   return (h >>> 0).toString(36);
 }
+
+/* SEO setting checks (pure; used by saveBrand and the self-check). */
+/** Search-console code from either the bare code or the whole <meta … content="…"> tag; null if it doesn't look like one. */
+export function verificationCodeOf(raw: string): string | null {
+  const code = /content=["']([^"']+)["']/.exec(raw)?.[1] ?? raw.trim();
+  return !code || /^[\w-]{10,100}$/.test(code) ? code : null;
+}
+export const isPin = (v: string) => !v || /^\d{6}$/.test(v);
+export const isCoord = (v: string, max: number) => !v || (/^-?\d+(\.\d+)?$/.test(v) && Math.abs(Number(v)) <= max);
+export const isGa4 = (v: string) => !v || /^G-[A-Z0-9]{4,15}$/.test(v);

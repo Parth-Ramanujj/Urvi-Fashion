@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { queueAutomation, storeUrl } from "./automation-core";
 import { HttpError } from "./auth";
 import { newId } from "./crypto";
@@ -44,6 +44,23 @@ export async function prefs() {
 }
 export const getT = async () => translator((await prefs()).lang);
 export const getBrand = () => db().brand!;
+
+/**
+ * Public address of the store for links search engines see (canonical, sitemap, structured data). Taken from the
+ * request's own domain, so every white-label deployment gets its own URLs; APP_URL is the fallback.
+ */
+export async function siteUrl() {
+  const h = await headers().catch(() => null);
+  const host = h?.get("x-forwarded-host") ?? h?.get("host");
+  if (host) {
+    const proto = h?.get("x-forwarded-proto")?.split(",")[0] ?? (/^(localhost|127\.0\.0\.1)(:|$)/.test(host) ? "http" : "https");
+    return `${proto}://${host}`;
+  }
+  return (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+}
+
+/** Share image for links (WhatsApp, Facebook, Google): first live home banner photo, else the app icon. */
+export const shareImage = () => db().banners.find((x) => x.active !== false && x.image)?.image ?? "/icons/512";
 /** Every category (incl. hidden) in admin order; pass true for only the ones shoppers see. */
 export const getCategories = (liveOnly = false) => (db().categories ?? []).filter((c) => !liveOnly || c.active);
 export const categoryLabel = (slug: string) => db().categories?.find((c) => c.slug === slug)?.label ?? slug;

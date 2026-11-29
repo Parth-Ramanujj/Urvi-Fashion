@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "./auth";
-import { FONT_PRESETS, isHex, type Brand } from "./brand";
+import { FONT_PRESETS, isCoord, isGa4, isHex, isPin, verificationCodeOf, type Brand } from "./brand";
 import { newId } from "./crypto";
 import { db, mutate } from "./db";
 import { fail, run, saveUpload, str } from "./server-utils";
@@ -17,6 +17,32 @@ function text(v: unknown, label: string, max: number, min = 0) {
   const s = str(v, 2000);
   if (s.length < min || s.length > max) fail(min ? `${label} must be ${min}–${max} characters` : `${label} must be at most ${max} characters`);
   return s;
+}
+
+function verificationCode(v: unknown, name: string) {
+  const code = verificationCodeOf(str(v, 300));
+  if (code === null) fail(`${name} verification code looks wrong — paste the code (or the whole meta tag) from ${name} Search Console`);
+  return code!;
+}
+function pin(v: unknown) {
+  const p = str(v, 10).replace(/\s/g, "");
+  if (!isPin(p)) fail("PIN code must be 6 digits");
+  return p;
+}
+function coord(v: unknown, max: number, name: string) {
+  const c = str(v, 20);
+  if (!isCoord(c, max)) fail(`${name} must be a number like 23.6937 (copy it from Google Maps)`);
+  return c;
+}
+function httpUrl(v: unknown, name: string) {
+  const u = str(v, 400);
+  if (u && !/^https:\/\/\S+$/.test(u)) fail(`${name} must start with https://`);
+  return u;
+}
+function ga4Id(v: unknown) {
+  const id = str(v, 20).toUpperCase();
+  if (!isGa4(id)) fail("Google Analytics ID looks like G-XXXXXXXXXX");
+  return id;
 }
 
 export async function saveBrand(form: FormData) {
@@ -59,6 +85,26 @@ export async function saveBrand(form: FormData) {
       coinName: text(b.coinName, "Coin name", 20, 1),
       showDemoLogins: !!b.showDemoLogins,
       android: { packageName, sha256: sha256.map((f) => f.match(/../g)!.join(":")) },
+      seo: {
+        title: text(b.seo?.title, "SEO title", 70),
+        keywords: text(b.seo?.keywords, "SEO keywords", 200),
+        google: verificationCode(b.seo?.google, "Google"),
+        bing: verificationCode(b.seo?.bing, "Bing"),
+        type: (["ClothingStore", "ShoeStore", "Store"] as const).find((t) => t === b.seo?.type) ?? "ClothingStore",
+        street: text(b.seo?.street, "Street address", 200),
+        city: text(b.seo?.city, "City", 60),
+        cityLocal: text(b.seo?.cityLocal, "City in local language", 60),
+        region: text(b.seo?.region, "State", 60),
+        postalCode: pin(b.seo?.postalCode),
+        lat: coord(b.seo?.lat, 90, "Latitude"),
+        lng: coord(b.seo?.lng, 180, "Longitude"),
+        mapUrl: httpUrl(b.seo?.mapUrl, "Google Maps link"),
+        hours: text(b.seo?.hours, "Opening hours", 120),
+        areas: text(b.seo?.areas, "Areas served", 300),
+        altNames: text(b.seo?.altNames, "Other names", 300),
+        priceRange: text(b.seo?.priceRange, "Price range", 20),
+        ga4: ga4Id(b.seo?.ga4),
+      },
     };
     const iconFile = form.get("icon");
     // The app-icon renderer (app/icons/[size]) supports PNG and JPEG only.

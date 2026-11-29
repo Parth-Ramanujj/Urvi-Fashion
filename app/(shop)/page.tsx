@@ -14,6 +14,7 @@ import { currentUser } from "@/lib/auth";
 import { flashActive } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
+export const metadata = { alternates: { canonical: "/" } };
 
 function Section({ title, eyebrow, href, children }: { title: string; eyebrow?: string; href?: string; children: React.ReactNode }) {
   return (

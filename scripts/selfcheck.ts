@@ -4,10 +4,11 @@ import { computeTotals, couponDiscount, unitPrice } from "../lib/pricing.ts";
 import { recommendSize } from "../lib/sizes.ts";
 import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, maxRedeemable, migrate, tierOf } from "../lib/retention-core.ts";
 import { deliveryFor } from "../lib/delivery.ts";
-import { brandCss, palette } from "../lib/brand.ts";
+import { brandCss, isCoord, isGa4, isPin, palette, verificationCodeOf } from "../lib/brand.ts";
 import { hashPassword, verifyPassword } from "../lib/crypto.ts";
 import { buildBlankSeed, buildSeed } from "../lib/seed.ts";
 import { diff, fromSnapshot, snapshotOf, toRows, writePlan } from "../lib/store-diff.ts";
+import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "../lib/local-terms.ts";
 import { DEFAULT_AUTO_REPLY_RULES, ensureIntegrations, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, whatsappChatId } from "../lib/automation-core.ts";
 
 const lines = [{ price: 500, mrp: 1000, qty: 2 }];
@@ -160,4 +161,26 @@ assert.notEqual(a.secret, b.secret);
   }
   assert.equal(migrate(d), false); // runs once
 }
+// SEO settings (Admin → Branding → SEO)
+assert.equal(verificationCodeOf('<meta name="google-site-verification" content="abc123XYZ_-def456" />'), "abc123XYZ_-def456");
+assert.equal(verificationCodeOf("abc123XYZ_-def456"), "abc123XYZ_-def456");
+assert.equal(verificationCodeOf(""), "");
+assert.equal(verificationCodeOf("bad code!"), null);
+assert.ok(isPin("384240") && isPin("") && !isPin("38424") && !isPin("38424a"));
+assert.ok(isCoord("23.6937", 90) && isCoord("-71.5", 180) && !isCoord("91", 90) && !isCoord("23,69", 90));
+assert.ok(isGa4("G-ABC1234XYZ") && isGa4("") && !isGa4("UA-12345-1"));
+
+// Gujarati search terms (Google-facing only)
+assert.equal(gujaratiTerms("Lehenga Choli"), "લહેંગા ચોળી"); // phrase beats the single word
+assert.equal(gujaratiTerms("Plazo & Sharara Sets"), "પ્લાઝો શરારા");
+assert.equal(gujaratiTerms("Women"), "મહિલાઓના કપડાં"); // "men" inside "women" is not matched
+assert.equal(gujaratiTerms("Kids T-Shirts"), "બાળકોના કપડાં ટી-શર્ટ"); // label order
+assert.equal(gujaratiTerms("Dresses & Frocks"), "ડ્રેસ ફ્રોક"); // plurals
+assert.equal(gujaratiTerms("Co-ord Sets"), "કો-ઓર્ડ સેટ");
+assert.equal(gujaratiTerms("Accessories"), "");
+assert.ok(gujlishTerms("Chaniya Choli").includes("chaniya chori")); // how it's typed in English letters
+assert.ok(gujlishTerms("Sherwani").includes("seravani"));
+assert.ok(shopSearchTerms("Harij", "હારીજ").includes("કપડાની દુકાન હારીજ"));
+assert.ok(shopSearchTerms("Harij", "હારીજ").includes("kapda ni dukan harij"));
+
 console.log("selfcheck: all passed");

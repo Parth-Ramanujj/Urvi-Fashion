@@ -4,7 +4,7 @@ import { pageUser } from "@/lib/auth";
 import Logo from "@/components/Logo";
 import { AdminBottomNav, AdminNav } from "./_ui";
 
-export const metadata = { title: "Admin" };
+export const metadata = { title: "Admin", robots: { index: false, follow: false } };
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const me = await pageUser("/admin", "admin");

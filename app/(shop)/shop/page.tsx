@@ -5,10 +5,32 @@ import ProductCard from "@/components/ProductCard";
 import ShopFilters, { SortSelect } from "@/components/ShopFilters";
 import { Empty } from "@/components/ui";
 import { queryProducts, SORTS, type Filters } from "@/lib/catalog";
-import { getCategories, getT } from "@/lib/server-utils";
+import { gujaratiTerms, gujlishTerms } from "@/lib/local-terms";
+import { getBrand, getCategories, getT } from "@/lib/server-utils";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Shop" };
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Filters> }) {
+  const f = await searchParams;
+  const b = getBrand();
+  const cat = getCategories(true).find((c) => c.slug === f.category);
+  // City from Admin → Branding → SEO adds local intent ("Lehenga Choli in Harij") to the tab/Google title only.
+  const city = b.seo?.city ? ` in ${b.seo.city}` : "";
+  // Gujarati words for the category + town ("લહેંગા ચોળી હારીજ") so Gujarati searches match; Google-facing only.
+  const gu = cat ? gujaratiTerms(cat.label) : "";
+  const guPart = gu ? ` | ${gu}${b.seo?.cityLocal ? ` ${b.seo.cityLocal}` : ""}` : "";
+  const title = f.q ? `Search: ${f.q}` : cat ? `${cat.label}${city}${guPart}` : f.sale === "flash" ? "Flash sale" : `Shop all${city}`;
+  const description = (cat ? `${cat.label} at ${b.name}${b.seo?.city ? `, ${b.seo.city}` : ""}. ${gu ? `${gu} – ${b.name}${b.seo?.cityLocal ? `, ${b.seo.cityLocal}` : ""}. ` : ""}${cat.tagline || ""} ${b.description}` : b.description).replace(/\s+/g, " ").trim().slice(0, 200);
+  // Only the plain shop and plain category pages are indexed; search results and filter/sort combinations are not.
+  const filtered = Object.keys(f).some((k) => k !== "category" && f[k as keyof Filters]);
+  return {
+    title,
+    description,
+    keywords: cat ? [...gujlishTerms(cat.label), ...(b.seo?.city ? gujlishTerms(cat.label).slice(0, 3).map((t) => `${t} ${b.seo!.city!.toLowerCase()}`) : [])].join(", ") || undefined : undefined,
+    alternates: { canonical: cat ? `/shop?category=${encodeURIComponent(cat.slug)}` : "/shop" },
+    robots: filtered || (f.category && !cat) ? { index: false, follow: true } : undefined,
+    openGraph: { title: `${title} · ${b.name}`, description, images: cat?.image ? [cat.image] : undefined },
+  };
+}
 
 export default async function Shop({ searchParams }: { searchParams: Promise<Filters> }) {
   const f = await searchParams;
