@@ -41,7 +41,7 @@ class StoreApp extends StatelessWidget {
               : Scaffold(
                   body: app.error != null
                       ? ErrorView(app.error!, onRetry: app.refresh)
-                      : const Center(child: CircularProgressIndicator()),
+                      : const SafeArea(child: SkeletonHome()),
                 ),
         ),
       );

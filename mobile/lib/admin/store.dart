@@ -158,7 +158,7 @@ class _AdminCategoriesState extends State<AdminCategories> {
           IconButton(onPressed: () => _edit(), icon: const Icon(Icons.add))
         ]),
         body: cats == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const SkeletonList(images: false)
             : ReorderableListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
                 header: Padding(
@@ -389,7 +389,7 @@ class _AdminBannersState extends State<AdminBanners> {
           ],
         ),
         body: banners == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const SkeletonList(images: false)
             : ReorderableListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
                 header: Padding(
@@ -569,8 +569,7 @@ class _AdminBrandingState extends State<AdminBranding> {
     final b = brand;
     if (b == null)
       return Scaffold(
-          appBar: AppBar(),
-          body: const Center(child: CircularProgressIndicator()));
+          appBar: AppBar(), body: const SkeletonList(images: false));
     return Scaffold(
       appBar: AppBar(title: const Text('Branding')),
       body: ListView(padding: const EdgeInsets.all(16), children: [

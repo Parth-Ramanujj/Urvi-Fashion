@@ -917,6 +917,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           child: Loader(
             future: _f,
             onRetry: _reload,
+            initial: (Api.cached('orders') as List?)
+                ?.firstWhere((x) => x['id'] == widget.id, orElse: () => null),
             builder: (o) {
               final t = Theme.of(context).textTheme,
                   cs = Theme.of(context).colorScheme;

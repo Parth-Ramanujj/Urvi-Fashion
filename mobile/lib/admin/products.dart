@@ -346,8 +346,7 @@ class _AdminProductEditorState extends State<AdminProductEditor> {
     final t = Theme.of(context).textTheme, cs = Theme.of(context).colorScheme;
     if (!loaded)
       return Scaffold(
-          appBar: AppBar(),
-          body: const Center(child: CircularProgressIndicator()));
+          appBar: AppBar(), body: const SkeletonList(images: false));
     return Scaffold(
       appBar: AppBar(
         title: Text(isNew ? 'Add product' : 'Edit product'),

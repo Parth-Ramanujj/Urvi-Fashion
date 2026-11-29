@@ -35,17 +35,23 @@ class NetImg extends StatelessWidget {
           color: hexColor(hex, bg).withValues(alpha: .35),
           child: const Center(child: Icon(Icons.checkroom, size: 40)));
     }
-    return CachedNetworkImage(
-      imageUrl: Api.img(s),
-      fit: fit,
-      alignment: alignment,
-      fadeInDuration: const Duration(milliseconds: 200),
-      width: double.infinity,
-      height: double.infinity,
-      placeholder: (_, __) => Container(color: bg),
-      errorWidget: (_, __, ___) => Container(
-          color: bg, child: const Icon(Icons.image_not_supported_outlined)),
-    );
+    // Decode at the size it is shown (not the full 1200×1500 file): much less memory and smoother scrolling.
+    return LayoutBuilder(builder: (context, box) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final w = box.maxWidth.isFinite ? (box.maxWidth * dpr).round() : null;
+      return CachedNetworkImage(
+        imageUrl: Api.img(s),
+        fit: fit,
+        alignment: alignment,
+        memCacheWidth: w,
+        fadeInDuration: const Duration(milliseconds: 150),
+        width: double.infinity,
+        height: double.infinity,
+        placeholder: (_, __) => Container(color: bg),
+        errorWidget: (_, __, ___) => Container(
+            color: bg, child: const Icon(Icons.image_not_supported_outlined)),
+      );
+    });
   }
 }
 
@@ -278,22 +284,236 @@ class Rail extends StatelessWidget {
 }
 
 /// Loading / error / offline wrapper around an API call.
+/// Loading / error / offline wrapper around an API call. Shows the last saved copy instantly (when the future came
+/// from [Api.get]), then the fresh data; a skeleton of the page while there is nothing yet.
 class Loader<T> extends StatelessWidget {
   final Future<T> future;
   final Widget Function(T data) builder;
   final VoidCallback? onRetry;
+  final Widget skeleton;
+  final T? initial;
   const Loader(
-      {super.key, required this.future, required this.builder, this.onRetry});
+      {super.key,
+      required this.future,
+      required this.builder,
+      this.onRetry,
+      this.skeleton = const SkeletonList(),
+      this.initial});
 
   @override
   Widget build(BuildContext context) => FutureBuilder<T>(
         future: future,
+        initialData: initial ?? Api.initialOf(future) as T?,
         builder: (context, s) {
           if (s.hasError) return ErrorView('${s.error}', onRetry: onRetry);
-          if (!s.hasData)
-            return const Center(child: CircularProgressIndicator());
+          if (!s.hasData) return skeleton;
           return builder(s.data as T);
         },
+      );
+}
+
+/// Soft shine that sweeps across skeleton shapes.
+class Shimmer extends StatefulWidget {
+  final Widget child;
+  const Shimmer({super.key, required this.child});
+  @override
+  State<Shimmer> createState() => _ShimmerState();
+}
+
+class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1300))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).colorScheme.surfaceContainerHighest;
+    final light = Color.lerp(base, Colors.white, 0.55)!;
+    return AnimatedBuilder(
+      animation: _c,
+      child: widget.child,
+      builder: (_, child) => ShaderMask(
+        blendMode: BlendMode.srcATop,
+        shaderCallback: (r) => LinearGradient(
+          begin: Alignment(-1.5 + 3 * _c.value, -0.3),
+          end: Alignment(-0.5 + 3 * _c.value, 0.3),
+          colors: [base, light, base],
+        ).createShader(r),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// One grey placeholder shape.
+class Bone extends StatelessWidget {
+  final double? width, height;
+  final double radius;
+  const Bone({super.key, this.width, this.height = 14, this.radius = 8});
+  @override
+  Widget build(BuildContext context) => Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(radius)),
+      );
+}
+
+/// Skeleton of a product card (4:5 photo + text lines).
+class SkeletonCard extends StatelessWidget {
+  const SkeletonCard({super.key});
+  @override
+  Widget build(BuildContext context) =>
+      const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        AspectRatio(
+            aspectRatio: photoRatio, child: Bone(height: null, radius: 14)),
+        SizedBox(height: 10),
+        Bone(width: 50, height: 10),
+        SizedBox(height: 6),
+        Bone(width: 120),
+        SizedBox(height: 6),
+        Bone(width: 80),
+      ]);
+}
+
+/// Skeleton for product grids (Shop, Wishlist).
+class SkeletonGrid extends StatelessWidget {
+  const SkeletonGrid({super.key});
+  @override
+  Widget build(BuildContext context) => Shimmer(
+        child: GridView.builder(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisExtent:
+                  (MediaQuery.of(context).size.width - 44) / 2 / photoRatio +
+                      72,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 20),
+          itemCount: 6,
+          itemBuilder: (_, __) => const SkeletonCard(),
+        ),
+      );
+}
+
+/// Skeleton for lists (orders, customers, tickets, rewards…).
+class SkeletonList extends StatelessWidget {
+  final bool images;
+  const SkeletonList({super.key, this.images = true});
+  @override
+  Widget build(BuildContext context) => Shimmer(
+        child: ListView.separated(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          itemCount: 7,
+          separatorBuilder: (_, __) => const SizedBox(height: 18),
+          itemBuilder: (_, i) => Row(children: [
+            if (images) ...[
+              const Bone(width: 56, height: 70, radius: 10),
+              const SizedBox(width: 14)
+            ],
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Bone(width: i.isEven ? 180 : 140),
+                    const SizedBox(height: 8),
+                    const Bone(width: 220, height: 11),
+                    const SizedBox(height: 8),
+                    const Bone(width: 90, height: 11),
+                  ]),
+            ),
+          ]),
+        ),
+      );
+}
+
+/// Skeleton for the product page (big photo, title, price, sizes).
+class SkeletonProduct extends StatelessWidget {
+  const SkeletonProduct({super.key});
+  @override
+  Widget build(BuildContext context) => Shimmer(
+        child: ListView(
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            children: [
+              AspectRatio(
+                  aspectRatio: photoRatio,
+                  child: Container(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest)),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Bone(width: 70, height: 10),
+                      const SizedBox(height: 10),
+                      const Bone(width: 260, height: 22),
+                      const SizedBox(height: 12),
+                      const Bone(width: 150, height: 18),
+                      const SizedBox(height: 24),
+                      const Bone(width: 90),
+                      const SizedBox(height: 12),
+                      Row(children: [
+                        for (var i = 0; i < 5; i++)
+                          const Padding(
+                              padding: EdgeInsets.only(right: 10),
+                              child: Bone(width: 52, height: 44, radius: 12))
+                      ]),
+                    ]),
+              ),
+            ]),
+      );
+}
+
+/// Skeleton for the home screen while the store loads the very first time.
+class SkeletonHome extends StatelessWidget {
+  const SkeletonHome({super.key});
+  @override
+  Widget build(BuildContext context) => Shimmer(
+        child: ListView(
+            physics: const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Row(children: [
+                Bone(width: 130, height: 26),
+                Spacer(),
+                Bone(width: 26, height: 26, radius: 13),
+                SizedBox(width: 16),
+                Bone(width: 26, height: 26, radius: 13)
+              ]),
+              const SizedBox(height: 16),
+              const Bone(height: 48, radius: 14),
+              const SizedBox(height: 16),
+              const AspectRatio(
+                  aspectRatio: 0.85, child: Bone(height: null, radius: 18)),
+              const SizedBox(height: 24),
+              const Bone(width: 170, height: 20),
+              const SizedBox(height: 14),
+              SizedBox(
+                height: 152 / photoRatio + 74,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      const Padding(
+                          padding: EdgeInsets.only(right: 12),
+                          child: SizedBox(width: 152, child: SkeletonCard()))
+                  ],
+                ),
+              ),
+            ]),
       );
 }
 

@@ -142,7 +142,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Profile & measurements')),
       body: !loaded
-          ? const Center(child: CircularProgressIndicator())
+          ? const SkeletonList(images: false)
           : ListView(padding: const EdgeInsets.all(16), children: [
               Section(title: 'Personal details', children: [
                 field('name', 'Full name'),

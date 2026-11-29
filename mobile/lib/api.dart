@@ -60,19 +60,44 @@ class Api {
   }
 
   /// Network first; if that fails, the last saved copy (offline mode).
-  static Future<dynamic> get(String fn, [Map<String, String>? q]) async {
+  /// One shared HTTP client: keeps the connection to the store open, so later requests skip the TCP/TLS handshake.
+  static final _client = http.Client();
+  static final _initial = Expando<Object>();
+
+  static Uri _uri(String fn, Map<String, String>? q) {
     q?.removeWhere((_, v) => v.isEmpty);
-    final uri = Uri.parse('$apiBase/api/app/$fn')
+    return Uri.parse('$apiBase/api/app/$fn')
         .replace(queryParameters: q == null || q.isEmpty ? null : q);
+  }
+
+  /// Last saved copy of a GET, or null. Instant (no network).
+  static dynamic cached(String fn, [Map<String, String>? q]) {
+    final hit =
+        prefs.getString('cache:${_uri(fn, q == null ? null : Map.of(q))}');
+    return hit == null ? null : jsonDecode(hit);
+  }
+
+  /// The saved copy a [get] future started with (see [Loader]): screens show it immediately, then the fresh data.
+  static Object? initialOf(Future<dynamic> f) => _initial[f];
+
+  /// Network first; if that fails, the last saved copy (offline mode).
+  static Future<dynamic> get(String fn, [Map<String, String>? q]) {
+    final uri = _uri(fn, q);
     final key = 'cache:$uri';
+    final hit = prefs.getString(key);
+    final f = _fetch(uri, key, hit);
+    if (hit != null) _initial[f] = jsonDecode(hit);
+    return f;
+  }
+
+  static Future<dynamic> _fetch(Uri uri, String key, String? hit) async {
     http.Response r;
     try {
-      r = await http
+      r = await _client
           .get(uri, headers: _headers)
           .timeout(const Duration(seconds: 12));
     } catch (_) {
       offline = true;
-      final hit = prefs.getString(key);
       if (hit != null) return jsonDecode(hit);
       throw ApiError(
           'You are offline. Connect to the internet once to load this page.',
@@ -99,7 +124,7 @@ class Api {
   static Future<dynamic> _send(String fn, String body) async {
     http.Response r;
     try {
-      r = await http
+      r = await _client
           .post(Uri.parse('$apiBase/api/app/$fn'),
               headers: _headers, body: body)
           .timeout(const Duration(seconds: 30));

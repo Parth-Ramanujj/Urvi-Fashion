@@ -73,6 +73,8 @@ class _AdminHomeState extends State<AdminHome> {
           Loader(
               future: _f,
               onRetry: _reload,
+              skeleton: const SizedBox(
+                  height: 420, child: SkeletonList(images: false)),
               builder: (d) => _Dashboard(d, onChanged: _reload)),
         ]),
       ),

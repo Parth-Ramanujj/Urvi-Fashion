@@ -134,6 +134,7 @@ class _ProductScreenState extends State<ProductScreen> {
   Widget build(BuildContext context) => Scaffold(
         body: Loader(
           future: _future,
+          skeleton: const SkeletonProduct(),
           onRetry: () => setState(
               () => _future = Api.get('product', {'slug': widget.slug})),
           builder: (data) => _body(context, data),

@@ -27,7 +27,15 @@ class AppState extends ChangeNotifier {
         jsonDecode(Api.prefs.getString('cart') ?? '[]'));
     wish = Map<String, dynamic>.from(
         jsonDecode(Api.prefs.getString('wish') ?? '{}'));
-    await refresh();
+    // Open instantly with the last saved store data; fresh data replaces it when it arrives.
+    final saved = Api.cached('config');
+    if (saved != null) {
+      config = Map<String, dynamic>.from(saved);
+      notifyListeners();
+      refresh();
+    } else {
+      await refresh();
+    }
   }
 
   Future<void> refresh() async {

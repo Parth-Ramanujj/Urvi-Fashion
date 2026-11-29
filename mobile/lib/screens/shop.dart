@@ -24,10 +24,7 @@ class _ShopScreenState extends State<ShopScreen> {
   dynamic _suggest;
   dynamic _facets;
 
-  Future<dynamic> _load() => Api.get('products', Map.of(f)).then((d) {
-        _facets = d['facets'];
-        return d;
-      });
+  Future<dynamic> _load() => Api.get('products', Map.of(f));
 
   void _apply(Map<String, String?> changes) => setState(() {
         changes
@@ -357,7 +354,9 @@ class _ShopScreenState extends State<ShopScreen> {
           child: Loader(
             future: _future,
             onRetry: () => setState(() => _future = _load()),
+            skeleton: const SkeletonGrid(),
             builder: (data) {
+              _facets = data['facets'];
               final items = data['items'] as List;
               return CustomScrollView(slivers: [
                 SliverToBoxAdapter(

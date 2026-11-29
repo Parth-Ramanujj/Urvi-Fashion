@@ -305,7 +305,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       body: q == null
           ? (error != null
               ? ErrorView(error!, onRetry: _loadAddresses)
-              : const Center(child: CircularProgressIndicator()))
+              : const SkeletonList(images: false))
           : ListView(padding: const EdgeInsets.all(12), children: [
               Text('Deliver to', style: t.titleMedium),
               RadioGroup<String>(
