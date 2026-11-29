@@ -26,15 +26,15 @@ export default async function Customers({ searchParams }: { searchParams: Promis
   return (
     <div>
       <PageTitle title="Customers" />
-      <form className="card mb-4 flex flex-wrap gap-2 p-3">
-        <label className="relative min-w-48 flex-1"><span className="sr-only">Search users</span><Search className="absolute left-3 top-3 size-4 text-zinc-400" /><input name="q" defaultValue={q} placeholder="Name, email or phone" className="input pl-9" /></label>
-        <select name="role" defaultValue={role} className="input w-auto" aria-label="Role"><option value="">All users</option><option value="customer">Customers</option><option value="delivery">Delivery partners</option><option value="admin">Admins</option><option value="blocked">Blocked</option></select>
+      <form className="card mb-4 grid grid-cols-2 gap-2 p-3 sm:flex sm:flex-wrap">
+        <label className="relative col-span-2 min-w-48 flex-1"><span className="sr-only">Search users</span><Search className="absolute left-3 top-3 size-4 text-zinc-400" /><input name="q" defaultValue={q} placeholder="Name, email or phone" className="input pl-9" /></label>
+        <select name="role" defaultValue={role} className="input sm:w-auto" aria-label="Role"><option value="">All users</option><option value="customer">Customers</option><option value="delivery">Delivery partners</option><option value="admin">Admins</option><option value="blocked">Blocked</option></select>
         <button className="btn-primary">Filter</button>
       </form>
       <p className="mb-2 text-sm text-zinc-500">{users.length} users</p>
       <div className="card overflow-x-auto">
-        <table className="w-full min-w-[900px] text-sm">
-          <thead className="border-b border-zinc-200 text-left text-xs uppercase text-zinc-500 dark:border-zinc-800"><tr><th className="p-3 font-semibold">User</th><th className="font-semibold">Joined</th><th className="font-semibold">Last active</th><th className="font-semibold">Orders</th><th className="font-semibold">Spend</th><th className="font-semibold">Coins & tier</th><th className="p-3 font-semibold">Role & access</th></tr></thead>
+        <table className="w-full md:min-w-[760px] text-sm">
+          <thead className="border-b border-zinc-200 text-left text-xs uppercase text-zinc-500 dark:border-zinc-800"><tr><th className="p-3 font-semibold">User</th><th className="hidden font-semibold xl:table-cell">Joined</th><th className="hidden font-semibold lg:table-cell">Last active</th><th className="hidden font-semibold md:table-cell">Orders</th><th className="hidden font-semibold sm:table-cell">Spend</th><th className="hidden font-semibold md:table-cell">Coins & tier</th><th className="p-3 font-semibold">Role & access</th></tr></thead>
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {users.map((u) => {
               const s = stats.get(u.id) ?? { orders: 0, spend: 0 };
@@ -43,14 +43,14 @@ export default async function Customers({ searchParams }: { searchParams: Promis
                   <td className="p-3">
                     <div className="flex items-center gap-3">
                       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-zinc-200 font-semibold dark:bg-zinc-700">{u.name[0]?.toUpperCase()}</span>
-                      <span className="min-w-0"><span className="block font-medium"><Link href={`/admin/customers/${u.id}`} className="hover:underline">{u.name}</Link> {u.blocked && <span className="badge bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">Blocked</span>}</span><span className="block truncate text-xs text-zinc-500">{[u.email, u.phone].filter(Boolean).join(" · ")}</span></span>
+                      <span className="min-w-0"><span className="block font-medium"><Link href={`/admin/customers/${u.id}`} className="hover:underline">{u.name}</Link> {u.blocked && <span className="badge bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">Blocked</span>}</span><span className="block max-w-[44vw] truncate text-xs text-zinc-500 sm:max-w-none">{[u.email, u.phone].filter(Boolean).join(" · ")}</span></span>
                     </div>
                   </td>
-                  <td className="text-zinc-500">{new Date(u.createdAt).toLocaleDateString("en-IN")}</td>
-                  <td className="text-zinc-500">{new Date(u.lastActiveAt).toLocaleDateString("en-IN")}</td>
-                  <td className="tabular-nums">{s.orders}</td>
-                  <td><Money v={s.spend} /></td>
-                  <td>{u.role === "customer" ? (() => { const t = tierOf(lifetimeSpend(d, u.id), d.retention.tiers).tier; return <div className="flex items-center gap-2"><span className="tabular-nums">🪙 {(u.coins ?? 0).toLocaleString("en-IN")}</span><span className="badge text-white" style={{ background: t.color }}>{t.name}</span><AdjustCoins userId={u.id} name={u.name} /></div>; })() : <span className="text-zinc-400">—</span>}</td>
+                  <td className="hidden text-zinc-500 xl:table-cell">{new Date(u.createdAt).toLocaleDateString("en-IN")}</td>
+                  <td className="hidden text-zinc-500 lg:table-cell">{new Date(u.lastActiveAt).toLocaleDateString("en-IN")}</td>
+                  <td className="hidden tabular-nums md:table-cell">{s.orders}</td>
+                  <td className="hidden sm:table-cell"><Money v={s.spend} /></td>
+                  <td className="hidden md:table-cell">{u.role === "customer" ? (() => { const t = tierOf(lifetimeSpend(d, u.id), d.retention.tiers).tier; return <div className="flex items-center gap-2"><span className="tabular-nums">🪙 {(u.coins ?? 0).toLocaleString("en-IN")}</span><span className="badge text-white" style={{ background: t.color }}>{t.name}</span><AdjustCoins userId={u.id} name={u.name} /></div>; })() : <span className="text-zinc-400">—</span>}</td>
                   <td className="p-3"><UserControls id={u.id} role={u.role} blocked={u.blocked} self={u.id === me?.id} /></td>
                 </tr>
               );

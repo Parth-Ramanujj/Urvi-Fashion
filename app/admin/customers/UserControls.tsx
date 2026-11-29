@@ -8,7 +8,7 @@ export default function UserControls({ id, role, blocked, self }: { id: string; 
   const { pending, act } = useAct();
   if (self) return <span className="text-xs text-zinc-500">You ({role})</span>;
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2 sm:justify-start">
       <select disabled={pending} value={role} aria-label="Role" onChange={(e) => confirm(`Change role to ${e.target.value}?`) && act(() => setUserRole(id, e.target.value as Role), "Role updated")} className="input w-auto py-1.5 text-xs">
         <option value="customer">Customer</option><option value="delivery">Delivery</option><option value="admin">Admin</option>
       </select>

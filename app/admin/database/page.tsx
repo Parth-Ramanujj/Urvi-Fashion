@@ -24,7 +24,7 @@ export default async function DatabasePage() {
     return (
       <div className="space-y-5">
         <h1 className="font-display text-3xl font-bold">Database</h1>
-        <p className="flex gap-2 rounded-2xl bg-amber-50 p-4 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300"><AlertTriangle className="size-5 shrink-0" />Running on the JSON file (no <code>DATABASE_URL</code>). Fine for development and demos. Set <code>DATABASE_URL</code> to a MySQL database for production; this file is imported automatically on first start.</p>
+        <p className="flex gap-2 rounded-2xl bg-amber-50 p-4 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300"><AlertTriangle className="size-5 shrink-0" /><span>Running on the JSON file (no <code>DATABASE_URL</code>). Fine for development and demos. Set <code>DATABASE_URL</code> to a MySQL database for production; this file is imported automatically on first start.</span></p>
         <Card title="Storage" icon={<Database className="size-5" />}>
           <p className="text-sm text-zinc-500">{s.file} · {size(s.bytes)}{s.savedAt ? ` · saved ${when(s.savedAt)}` : ""}</p>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.entries(s.memory).map(([t, n]) => <div key={t} className="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-800/50"><p className="text-xs text-zinc-500">{t}</p><p className="font-semibold">{n}</p></div>)}</div>
@@ -95,7 +95,7 @@ export default async function DatabasePage() {
 
       <Card title="Backups" icon={<Download className="size-5" />}>
         <div className="space-y-2 text-sm text-zinc-600 dark:text-zinc-400">
-          <p><b>Daily (recommended):</b> <code className="rounded bg-zinc-100 px-1.5 py-0.5 dark:bg-zinc-800">mysqldump --single-transaction -u USER -p {s.database} &gt; backup.sql</code>, plus a copy of the <code>uploads</code> folder.</p>
+          <p><b>Daily (recommended):</b> <code className="break-all rounded bg-zinc-100 px-1.5 py-0.5 dark:bg-zinc-800">mysqldump --single-transaction -u USER -p {s.database} &gt; backup.sql</code>, plus a copy of the <code>uploads</code> folder.</p>
           <p><b>Quick:</b> the button above downloads everything as JSON. It contains password hashes and the login secret, so keep it private. To restore it, put the file at <code>DATA_DIR/db.json</code> and start the app on an empty database; it is imported automatically.</p>
         </div>
       </Card>

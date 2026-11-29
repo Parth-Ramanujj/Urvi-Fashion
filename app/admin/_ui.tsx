@@ -5,27 +5,36 @@ import { useEffect, useState, useTransition } from "react";
 import { BarChart3, Contact, FolderTree, Crown, Database, HeartHandshake, Images, LayoutDashboard, Palette, MapPinned, Megaphone, MessageSquare, MoreHorizontal, Package, ShoppingCart, Store, Users, X } from "lucide-react";
 import { useApp } from "@/components/Providers";
 
-const LINKS = [
-  ["/admin", "Dashboard", LayoutDashboard], ["/admin/analytics", "Analytics", BarChart3], ["/admin/products", "Products", Package], ["/admin/categories", "Categories", FolderTree], ["/admin/orders", "Orders", ShoppingCart],
-  ["/admin/customers", "Customers", Users], ["/admin/retention", "Retention", HeartHandshake], ["/admin/membership", "Membership", Crown],
-  ["/admin/delivery", "Delivery", MapPinned], ["/admin/support", "Support", MessageSquare], ["/admin/crm", "CRM", Contact], ["/admin/marketing", "Marketing", Megaphone],
-  ["/admin/branding", "Branding", Palette], ["/admin/banners", "Banners", Images], ["/admin/database", "Database", Database],
-] as const;
+type NavLink = readonly [href: string, label: string, icon: typeof Store];
+const GROUPS: [string, NavLink[]][] = [
+  ["Overview", [["/admin", "Dashboard", LayoutDashboard], ["/admin/analytics", "Analytics", BarChart3]]],
+  ["Sales", [["/admin/orders", "Orders", ShoppingCart], ["/admin/products", "Products", Package], ["/admin/categories", "Categories", FolderTree], ["/admin/delivery", "Delivery", MapPinned]]],
+  ["Customers", [["/admin/customers", "Customers", Users], ["/admin/retention", "Retention", HeartHandshake], ["/admin/membership", "Membership", Crown], ["/admin/support", "Support", MessageSquare], ["/admin/crm", "CRM", Contact]]],
+  ["Store", [["/admin/marketing", "Marketing", Megaphone], ["/admin/branding", "Branding", Palette], ["/admin/banners", "Banners", Images], ["/admin/database", "Database", Database]]],
+];
+const LINKS = GROUPS.flatMap(([, links]) => links);
 
+/** Desktop sidebar: grouped links, scrolls on its own when the window is short. */
 export function AdminNav() {
   const path = usePathname();
   return (
-    <nav className="no-scrollbar hidden gap-1 overflow-x-auto px-3 pb-3 md:flex lg:flex-col lg:overflow-visible lg:px-3 lg:pb-0">
-      {LINKS.map(([href, label, Icon]) => {
-        const on = href === "/admin" ? path === href : path.startsWith(href);
-        return (
-          <Link key={href} href={href} aria-current={on ? "page" : undefined}
-            className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${on ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"}`}>
-            <Icon className="size-4" />{label}
-          </Link>
-        );
-      })}
-      <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-brand-600 hover:bg-zinc-100 lg:mt-4 dark:hover:bg-zinc-800"><Store className="size-4" />View store</Link>
+    <nav className="no-scrollbar flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Admin">
+      {GROUPS.map(([group, links]) => (
+        <div key={group}>
+          <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-400">{group}</p>
+          <div className="space-y-0.5">
+            {links.map(([href, label, Icon]) => {
+              const on = isOn(path, href);
+              return (
+                <Link key={href} href={href} aria-current={on ? "page" : undefined}
+                  className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${on ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"}`}>
+                  <Icon className="size-4 shrink-0" />{label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </nav>
   );
 }
@@ -42,20 +51,20 @@ export function AdminBottomNav() {
   const moreOn = rest.some(([h]) => isOn(path, h));
   return (
     <>
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-zinc-800 dark:bg-zinc-900/95" aria-label="Admin">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-zinc-800 dark:bg-zinc-900/95" aria-label="Admin tabs">
         {LINKS.filter(([h]) => PRIMARY.includes(h)).map(([href, label, Icon]) => (
           <Link key={href} href={href} aria-current={isOn(path, href) ? "page" : undefined} className={`flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium ${isOn(path, href) ? "text-brand-600" : "text-zinc-500"}`}><Icon className="size-5" />{label}</Link>
         ))}
         <button onClick={() => setMore(true)} aria-expanded={more} className={`flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium ${moreOn ? "text-brand-600" : "text-zinc-500"}`}><MoreHorizontal className="size-5" />More</button>
       </nav>
       {more && (
-        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="More admin pages">
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="More admin pages">
           <div className="absolute inset-0 animate-fade-in bg-black/40" onClick={() => setMore(false)} />
-          <div onClick={(e) => (e.target as HTMLElement).closest("a") && setMore(false)} className="absolute inset-x-0 bottom-0 animate-slide-up rounded-t-3xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] dark:bg-zinc-900">
+          <div onClick={(e) => (e.target as HTMLElement).closest("a") && setMore(false)} className="absolute inset-x-0 bottom-0 mx-auto max-h-[85dvh] max-w-xl animate-slide-up overflow-y-auto rounded-t-3xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] dark:bg-zinc-900">
             <div className="mb-3 flex items-center justify-between"><p className="font-semibold">More</p><button onClick={() => setMore(false)} aria-label="Close" className="rounded-full p-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"><X className="size-5" /></button></div>
-            <div className="grid grid-cols-3 gap-2">
-              {[...rest, ["/", "View store", Store] as const].map(([href, label, Icon]) => (
-                <Link key={href} href={href} className={`flex flex-col items-center gap-1.5 rounded-2xl p-3 text-xs font-medium ${href !== "/" && isOn(path, href) ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900" : "bg-zinc-50 dark:bg-zinc-800/60"}`}><Icon className="size-5" />{label}</Link>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {[...rest, ["/", "View store", Store] as NavLink].map(([href, label, Icon]) => (
+                <Link key={href} href={href} className={`flex flex-col items-center gap-1.5 rounded-2xl p-3 text-center text-xs font-medium ${href !== "/" && isOn(path, href) ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900" : "bg-zinc-50 dark:bg-zinc-800/60"}`}><Icon className="size-5" />{label}</Link>
               ))}
             </div>
           </div>
@@ -83,8 +92,8 @@ export function useAct() {
 
 export function PageTitle({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <h1 className="font-display text-2xl font-bold sm:text-3xl">{title}</h1>
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
+      <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
       {children}
     </div>
   );
