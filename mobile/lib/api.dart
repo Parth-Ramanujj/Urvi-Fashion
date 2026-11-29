@@ -1,0 +1,133 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Store URL. Set per client in env.json (see setup.ps1); 10.0.2.2 = the PC from the Android emulator.
+const apiBase =
+    String.fromEnvironment('API_BASE', defaultValue: 'http://10.0.2.2:3000');
+
+class ApiError implements Exception {
+  final String message;
+  final bool offline;
+  ApiError(this.message, {this.offline = false});
+  @override
+  String toString() => message;
+}
+
+/// Talks to /api/app/*. Every GET is saved on the phone, so the last-seen catalog still opens without internet.
+class Api {
+  static late SharedPreferences prefs;
+  static String? _session;
+  static bool offline = false;
+
+  static Future<void> init() async {
+    prefs = await SharedPreferences.getInstance();
+    _session = prefs.getString('session');
+  }
+
+  static bool get signedIn => _session != null;
+
+  static Map<String, String> get _headers => {
+        'content-type': 'application/json',
+        if (_session != null) 'cookie': 'th_session=$_session',
+      };
+
+  /// Store-relative paths (/products/x.webp) become absolute URLs.
+  static String img(String? src) => src == null || src.isEmpty
+      ? ''
+      : (src.startsWith('/') ? '$apiBase$src' : src);
+
+  static void _keepCookie(http.Response r) {
+    final m = RegExp(r'th_session=([^;,]*)')
+        .firstMatch(r.headers['set-cookie'] ?? '');
+    if (m == null) return;
+    _session = m.group(1)!.isEmpty ? null : m.group(1);
+    _session == null
+        ? prefs.remove('session')
+        : prefs.setString('session', _session!);
+  }
+
+  static dynamic _unwrap(http.Response r) {
+    final body = jsonDecode(utf8.decode(r.bodyBytes));
+    if (body is! Map) throw ApiError('Unexpected server reply');
+    if (body['ok'] == false) {
+      if (r.statusCode == 401) _session = null;
+      throw ApiError('${body['error'] ?? 'Something went wrong'}');
+    }
+    return body['data'];
+  }
+
+  /// Network first; if that fails, the last saved copy (offline mode).
+  static Future<dynamic> get(String fn, [Map<String, String>? q]) async {
+    q?.removeWhere((_, v) => v.isEmpty);
+    final uri = Uri.parse('$apiBase/api/app/$fn')
+        .replace(queryParameters: q == null || q.isEmpty ? null : q);
+    final key = 'cache:$uri';
+    http.Response r;
+    try {
+      r = await http
+          .get(uri, headers: _headers)
+          .timeout(const Duration(seconds: 12));
+    } catch (_) {
+      offline = true;
+      final hit = prefs.getString(key);
+      if (hit != null) return jsonDecode(hit);
+      throw ApiError(
+          'You are offline. Connect to the internet once to load this page.',
+          offline: true);
+    }
+    offline = false;
+    _keepCookie(r);
+    final data = _unwrap(r);
+    prefs.setString(key, jsonEncode(data));
+    return data;
+  }
+
+  static final _inFlight = <String, Future<dynamic>>{};
+
+  /// Sends an action. If the exact same request is already on its way (double tap), the same pending result is
+  /// returned instead of sending it again, so an order, payment or cancel is never submitted twice.
+  static Future<dynamic> post(String fn, [List args = const []]) {
+    final body = jsonEncode({'args': args});
+    final key = '$fn|$body';
+    return _inFlight[key] ??=
+        _send(fn, body).whenComplete(() => _inFlight.remove(key));
+  }
+
+  static Future<dynamic> _send(String fn, String body) async {
+    http.Response r;
+    try {
+      r = await http
+          .post(Uri.parse('$apiBase/api/app/$fn'),
+              headers: _headers, body: body)
+          .timeout(const Duration(seconds: 30));
+    } on TimeoutException {
+      throw ApiError(
+          'The server is taking too long. Please check before trying again.',
+          offline: true);
+    } catch (_) {
+      throw ApiError('No internet connection. Please try again.',
+          offline: true);
+    }
+    offline = false;
+    _keepCookie(r);
+    return _unwrap(r);
+  }
+
+  /// On logout: drop saved personal pages (orders, profile) so the next person on this phone can't see them.
+  static Future<void> clearPrivateCache() async {
+    for (final k in prefs
+        .getKeys()
+        .where((k) =>
+            k.endsWith('/api/app/me') ||
+            k.endsWith('/api/app/orders') ||
+            k.contains('/api/app/admin/'))
+        .toList()) {
+      await prefs.remove(k);
+    }
+    _session = null;
+    await prefs.remove('session');
+  }
+}
