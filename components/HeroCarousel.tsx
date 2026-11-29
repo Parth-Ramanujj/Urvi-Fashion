@@ -17,27 +17,40 @@ const isCutout = (src?: string) => !!src?.startsWith("/products/") && !src.start
 export default function HeroCarousel({ banners }: { banners: Banner[] }) {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [anim, setAnim] = useState(true);
   const touch = useRef<number | null>(null);
   const n = banners.length;
   useEffect(() => {
     if (paused || n < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const t = setInterval(() => setI((x) => (x + 1) % n), 6000);
+    const t = setInterval(() => setI((x) => Math.min(x + 1, n)), 6000);
     return () => clearInterval(t);
   }, [paused, n]);
   if (!n) return null;
-  const go = (d: number) => setI((x) => (x + d + n) % n);
+  // Slide n is a clone of slide 0, so last → first keeps moving forward; we snap back to 0 off-animation.
+  const go = (d: number) => {
+    if (d > 0) return setI((x) => Math.min(x + 1, n));
+    if (i > 0) return setI(i - 1);
+    setAnim(false); setI(n); // jump to the clone instantly, then slide back to the last real slide
+    setTimeout(() => { setAnim(true); setI(n - 1); }, 30); // timeout, not rAF: rAF stalls in background tabs
+  };
+  const cur = i % n;
+  const onEnd = (e: React.TransitionEvent) => {
+    if (e.target !== e.currentTarget || i !== n) return;
+    setAnim(false); setI(0);
+    setTimeout(() => setAnim(true), 30);
+  };
 
   return (
     <section aria-roledescription="carousel" aria-label="Featured collections" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
       <div className="relative overflow-hidden rounded-2xl"
         onTouchStart={(e) => { touch.current = e.touches[0].clientX; setPaused(true); }}
         onTouchEnd={(e) => { if (touch.current !== null) { const dx = e.changedTouches[0].clientX - touch.current; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); } touch.current = null; setPaused(false); }}>
-        <div className="flex transition-transform duration-700 ease-[cubic-bezier(.2,.8,.2,1)]" style={{ transform: `translateX(-${i * 100}%)` }}>
-          {banners.map((b, k) => {
-            const on = k === i;
+        <div onTransitionEnd={onEnd} className={`flex ${anim ? "transition-transform duration-700 ease-[cubic-bezier(.2,.8,.2,1)]" : ""}`} style={{ transform: `translateX(-${i * 100}%)` }}>
+          {(n > 1 ? [...banners, banners[0]] : banners).map((b, k) => {
+            const on = k % n === cur; // clone and slide 0 animate together so the snap-back is invisible
             const light = isLight(b.from);
             return (
-              <Link key={b.id} href={b.href} tabIndex={on ? 0 : -1} aria-hidden={!on} aria-label={`${b.eyebrow}: ${b.title.replace("\n", " ")}`}
+              <Link key={k === n ? `${b.id}-loop` : b.id} href={b.href} tabIndex={on ? 0 : -1} aria-hidden={!on} aria-label={`${b.eyebrow}: ${b.title.replace("\n", " ")}`}
                 className={`relative block h-[300px] w-full shrink-0 overflow-hidden sm:h-[380px] md:h-[520px] ${light ? "text-zinc-900" : "text-white"}`}
                 style={{ background: b.image && !b.fullImage ? b.from : `linear-gradient(115deg, ${b.from} 40%, ${b.to})` }}>
                 {b.fullImage && b.image ? (
@@ -76,7 +89,7 @@ export default function HeroCarousel({ banners }: { banners: Banner[] }) {
         )}
         {n > 1 && (
           <div className="absolute bottom-4 left-5 z-10 flex gap-1.5 sm:left-10 md:bottom-6 md:left-16">
-            {banners.map((b, k) => <button key={b.id} onClick={() => setI(k)} aria-label={`Slide ${k + 1}`} aria-current={k === i} className={`h-1 rounded-full transition-all ${k === i ? "w-8 bg-zinc-900/80" : "w-4 bg-zinc-900/20"}`} />)}
+            {banners.map((b, k) => <button key={b.id} onClick={() => setI(k)} aria-label={`Slide ${k + 1}`} aria-current={k === cur} className={`h-1 rounded-full transition-all ${k === cur ? "w-8 bg-zinc-900/80" : "w-4 bg-zinc-900/20"}`} />)}
           </div>
         )}
       </div>
