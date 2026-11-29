@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Search } from "lucide-react";
+import { Download, Plus, Search } from "lucide-react";
 import ProductImage from "@/components/ProductImage";
 import { Money } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -20,7 +20,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
 
   return (
     <div>
-      <PageTitle title="Products"><div className="flex flex-wrap gap-2"><BulkImport /><Link href="/admin/products/new" className="btn-brand"><Plus className="size-4" />Add product</Link></div></PageTitle>
+      <PageTitle title="Products"><div className="flex flex-wrap gap-2"><BulkImport /><a href="/admin/products/marketplace.csv" download className="btn-ghost"><Download className="size-4" />Export for Meesho / Flipkart</a><Link href="/admin/products/new" className="btn-brand"><Plus className="size-4" />Add product</Link></div></PageTitle>
       <form className="card mb-4 grid grid-cols-2 gap-2 p-3 sm:flex sm:flex-wrap">
         <label className="relative col-span-2 min-w-48 flex-1"><span className="sr-only">Search products</span><Search className="absolute left-3 top-3 size-4 text-zinc-400" /><input name="q" defaultValue={q} placeholder="Search name, brand, ID…" className="input pl-9" /></label>
         <select name="category" defaultValue={category} className="input sm:w-auto" aria-label="Category"><option value="">All categories</option>{(db().categories ?? []).map((c) => <option key={c.slug} value={c.slug}>{c.label}</option>)}</select>
