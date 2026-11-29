@@ -6,8 +6,8 @@ import { bulkImportProducts } from "@/lib/admin-actions";
 import { useAct } from "../_ui";
 
 const TEMPLATE = `name,brand,category,subcategory,kind,fabric,mrp,price,sizes,colors,stock,description,image_url
-Cotton Crew Tee,Urvi,men,T-Shirts,tee,Cotton,999,599,S|M|L|XL,Black:#1c1c1e|White:#f3f2ec,25,Soft breathable cotton tee,
-Floral Midi Dress,Urvi,women,Dresses,dress,Viscose,2499,1499,XS|S|M|L,Rose:#d9828f|Navy:#1f2a44,15,Lightweight everyday midi dress,
+Embroidered Plazo Set,Cookie,ethnic-sets,Plazo Sets,dress,Georgette,2499,1599,22|24|26|28|30|32,Pink:#e8708f|Teal:#3bb3b0,8,Embroidered kurti with plazo and dupatta,
+Peplum Denim Co-ord,SD Dresses,co-ord-sets,Denim Sets,shirt,Cotton,1999,1299,22|24|26|28|30|32,Peach:#e9b9a0,10,Peplum shirt with wide-leg denim,
 `;
 
 export default function BulkImport() {
@@ -51,7 +51,7 @@ export default function BulkImport() {
             </label>
           </div>
           <p className="text-xs text-zinc-500">
-            Columns: <code>name, brand, category</code> (men/women/kids/accessories/seasonal), <code>subcategory, kind, fabric, mrp, price, sizes</code> (e.g. <code>S|M|L</code>), <code>colors</code> (e.g. <code>Black:#1c1c1e|Red:#b0302f</code>), <code>stock, description, image_url</code>.
+            Columns: <code>name, brand, category</code> (the URL name from Admin → Categories, e.g. <code>co-ord-sets</code>), <code>subcategory, kind, fabric, mrp, price, sizes</code> (e.g. <code>S|M|L</code> or kids <code>22|24|26</code>), <code>colors</code> (e.g. <code>Black:#1c1c1e|Red:#b0302f</code>), <code>stock, description, image_url</code>.
           </p>
           {errs.length > 0 && (
             <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">

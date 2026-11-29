@@ -4,7 +4,6 @@ import ProductImage from "@/components/ProductImage";
 import { Money } from "@/components/ui";
 import { db } from "@/lib/db";
 import { flashActive, unitPrice } from "@/lib/pricing";
-import { CATEGORIES } from "@/lib/types";
 import { PageTitle } from "../_ui";
 import BulkImport from "./BulkImport";
 import { DeleteProduct } from "./DeleteProduct";
@@ -24,7 +23,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
       <PageTitle title="Products"><div className="flex flex-wrap gap-2"><BulkImport /><Link href="/admin/products/new" className="btn-brand"><Plus className="size-4" />Add product</Link></div></PageTitle>
       <form className="card mb-4 flex flex-wrap gap-2 p-3">
         <label className="relative min-w-48 flex-1"><span className="sr-only">Search products</span><Search className="absolute left-3 top-3 size-4 text-zinc-400" /><input name="q" defaultValue={q} placeholder="Search name, brand, ID…" className="input pl-9" /></label>
-        <select name="category" defaultValue={category} className="input w-auto" aria-label="Category"><option value="">All categories</option>{CATEGORIES.map((c) => <option key={c} value={c} className="capitalize">{c}</option>)}</select>
+        <select name="category" defaultValue={category} className="input w-auto" aria-label="Category"><option value="">All categories</option>{(db().categories ?? []).map((c) => <option key={c.slug} value={c.slug}>{c.label}</option>)}</select>
         <select name="status" defaultValue={status} className="input w-auto" aria-label="Status"><option value="">Any status</option><option value="active">Active</option><option value="archived">Archived</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
         <button className="btn-primary">Filter</button>
       </form>
@@ -46,7 +45,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
                       <span className="min-w-0"><span className="block font-medium">{p.name}</span><span className="text-xs text-zinc-500">{p.brand} · {p.colors.length} colours · {p.sizes.join("/")}</span></span>
                     </Link>
                   </td>
-                  <td className="capitalize">{p.category}<div className="text-xs text-zinc-500">{p.subcategory}</div></td>
+                  <td>{db().categories?.find((c) => c.slug === p.category)?.label ?? p.category}<div className="text-xs text-zinc-500">{p.subcategory}</div></td>
                   <td><Money v={unitPrice(p)} className="font-semibold" /><div className="text-xs text-zinc-400 line-through"><Money v={p.mrp} /></div>{flashActive(p) && <span className="badge bg-brand-100 text-brand-700">Flash −{p.flashSale!.percent}%</span>}</td>
                   <td><span className={stock === 0 ? "font-semibold text-red-600" : ""}>{stock}</span>{low > 0 && <div className="text-xs text-amber-600">{low} variants low</div>}</td>
                   <td className="tabular-nums">{p.sold}</td>

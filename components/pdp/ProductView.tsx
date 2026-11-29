@@ -5,11 +5,12 @@ import { BadgeCheck, Bell, ChevronDown, Heart, Minus, Plus, Ruler, Share2, Shopp
 import { useRouter } from "next/navigation";
 import { joinWaitlist } from "@/lib/actions";
 import { DELIVERY, RETURN_WINDOW_DAYS } from "@/lib/pricing";
-import { chartFor, recommendSize } from "@/lib/sizes";
+import { chartFor, KID_AGE, recommendSize } from "@/lib/sizes";
 import type { Measurements, Product } from "@/lib/types";
 import { trackEvent, useApp } from "../Providers";
 import { Countdown, Modal, Money, Stars } from "../ui";
 import Gallery from "./Gallery";
+import ProductImage from "../ProductImage";
 
 type P = Product & { off: number };
 
@@ -27,7 +28,7 @@ export default function ProductView({ p, initialColor, measurements }: { p: P; i
   const stockOf = (sz: string) => p.variants.find((v) => v.color === c.name && v.size === sz)?.stock ?? 0;
   const variant = size ? p.variants.find((v) => v.color === c.name && v.size === size) : undefined;
   const stock = size ? stockOf(size) : p.variants.filter((v) => v.color === c.name).reduce((s, v) => s + v.stock, 0);
-  const rec = useMemo(() => (measurements ? recommendSize(p.kind, measurements, p.category === "kids") : null), [measurements, p.kind, p.category]);
+  const rec = useMemo(() => (measurements ? recommendSize(p.kind, measurements, p.category === "kids", p.sizes) : null), [measurements, p.kind, p.category, p.sizes]);
   const wished = wishlist.includes(p.id);
   const flash = p.flashSale && p.flashSale.endsAt > Date.now();
   const price = variant?.price ? Math.round(variant.price * (flash ? 1 - p.flashSale!.percent / 100 : 1)) : p.price;
@@ -64,15 +65,15 @@ export default function ProductView({ p, initialColor, measurements }: { p: P; i
       <div>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <Link href={`/shop?brand=${encodeURIComponent(p.brand)}`} className="text-sm font-semibold uppercase tracking-wider text-zinc-500 hover:underline">{p.brand}</Link>
-            <h1 className="mt-1 font-display text-3xl font-bold leading-tight md:text-4xl">{p.name}</h1>
+            <Link href={`/shop?brand=${encodeURIComponent(p.brand)}`} className="eyebrow hover:text-zinc-900 dark:hover:text-white">{p.brand}</Link>
+            <h1 className="mt-2 font-display text-[28px] font-semibold leading-tight tracking-tight md:text-[40px]">{p.name}</h1>
           </div>
           <button onClick={share} className="rounded-full p-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label="Share"><Share2 className="size-5" /></button>
         </div>
-        <a href="#reviews" className="mt-3 inline-flex items-center gap-2 text-sm"><Stars value={p.rating} /><b>{p.rating.toFixed(1)}</b><span className="text-zinc-500 underline-offset-2 hover:underline">{p.ratingCount.toLocaleString()} ratings</span></a>
+        {p.ratingCount > 0 && <a href="#reviews" className="mt-3 inline-flex items-center gap-2 text-sm"><Stars value={p.rating} /><b>{p.rating.toFixed(1)}</b><span className="text-zinc-500 underline-offset-2 hover:underline">{p.ratingCount.toLocaleString()} ratings</span></a>}
 
         <div className="mt-5 flex flex-wrap items-baseline gap-3">
-          <Money v={price} className="text-3xl font-bold" />
+          <Money v={price} className="text-2xl font-semibold md:text-3xl" />
           {p.mrp > price && <><Money v={p.mrp} className="text-lg text-zinc-400 line-through" /><span className="badge bg-emerald-100 text-sm text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400">{Math.round(((p.mrp - price) / p.mrp) * 100)}% off</span></>}
         </div>
         <p className="mt-1 text-xs text-zinc-500">MRP inclusive of all taxes</p>
@@ -88,7 +89,9 @@ export default function ProductView({ p, initialColor, measurements }: { p: P; i
           <div className="flex flex-wrap gap-2.5">
             {p.colors.map((x) => (
               <button key={x.name} onClick={() => pickColor(x.name)} title={x.name} aria-label={x.name} aria-pressed={x.name === c.name}
-                className={`size-11 rounded-full border border-black/10 ring-offset-2 transition hover:scale-105 dark:ring-offset-zinc-950 ${x.name === c.name ? "ring-2 ring-zinc-900 dark:ring-white" : ""}`} style={{ background: x.hex }} />
+                className={`relative h-[72px] w-[58px] overflow-hidden rounded-lg border bg-surface transition ${x.name === c.name ? "border-zinc-900 ring-1 ring-zinc-900 dark:border-white dark:ring-white" : "border-transparent hover:border-zinc-400"}`} style={x.images[0]?.startsWith("art:") ? { background: x.hex } : undefined}>
+                {!x.images[0]?.startsWith("art:") && <ProductImage src={x.images[0]} alt="" />}
+              </button>
             ))}
           </div>
         </div>
@@ -96,7 +99,7 @@ export default function ProductView({ p, initialColor, measurements }: { p: P; i
         <div className="mt-7">
           <div className="flex items-center justify-between">
             <p className="label">{t("pdp.selectSize")}</p>
-            {chartFor(p.kind, p.category === "kids") && <button onClick={() => setGuide(true)} className="flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline"><Ruler className="size-4" />{t("pdp.sizeGuide")}</button>}
+            {chartFor(p.kind, p.category === "kids", p.sizes) && <button onClick={() => setGuide(true)} className="flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline"><Ruler className="size-4" />{t("pdp.sizeGuide")}</button>}
           </div>
           <div className={`flex flex-wrap gap-2 ${shake ? "animate-[pop_.4s]" : ""}`}>
             {p.sizes.map((sz) => {
@@ -105,6 +108,7 @@ export default function ProductView({ p, initialColor, measurements }: { p: P; i
                 <button key={sz} onClick={() => { setSize(sz); setQty(1); }} aria-pressed={size === sz} aria-label={st === 0 ? `${sz}, sold out` : sz}
                   className={`relative min-w-14 rounded-xl border px-4 py-3 text-sm font-semibold transition ${st === 0 && size !== sz ? "border-dashed text-zinc-400 line-through dark:text-zinc-600" : ""} ${size === sz ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900" : "border-zinc-300 hover:border-zinc-900 dark:border-zinc-700 dark:hover:border-white"}`}>
                   {sz}
+                  {KID_AGE[sz] && <span className={`block text-[10px] font-normal ${size === sz ? "text-white/70 dark:text-zinc-500" : "text-zinc-500"}`}>{KID_AGE[sz]}</span>}
                   {rec === sz && <span className="absolute -right-2 -top-2 rounded-full bg-emerald-500 px-1.5 text-[9px] font-bold text-white">FIT</span>}
                   {st > 0 && st <= 3 && <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-brand-500 px-1.5 text-[9px] font-bold text-white">{st} left</span>}
                 </button>
@@ -112,12 +116,12 @@ export default function ProductView({ p, initialColor, measurements }: { p: P; i
             })}
           </div>
           {rec && <p className="mt-3 text-sm text-emerald-700 dark:text-emerald-400"><BadgeCheck className="mr-1 inline size-4" />Size <b>{rec}</b> recommended from your measurement profile.</p>}
-          {!rec && chartFor(p.kind, p.category === "kids") && <p className="mt-3 text-xs text-zinc-500"><Link href="/account" className="underline">Add your measurements</Link> to get personalised size picks.</p>}
+          {!rec && chartFor(p.kind, p.category === "kids", p.sizes) && <p className="mt-3 text-xs text-zinc-500"><Link href="/account" className="underline">Add your measurements</Link> to get personalised size picks.</p>}
         </div>
 
         <div className="mt-5 text-sm font-medium" aria-live="polite">
           {stock === 0 ? <span className="text-red-600">{t("pdp.outOfStock")}{size ? " in this size" : " in this colour"}</span>
-            : stock <= 3 ? <span className="animate-pulse text-brand-600">🔥 {t("pdp.onlyLeft", { n: stock })}</span>
+            : stock <= 3 ? <span className="text-brand-600">{t("pdp.onlyLeft", { n: stock })}</span>
             : <span className="text-emerald-600">● {t("pdp.inStock")}</span>}
         </div>
 
@@ -161,7 +165,7 @@ export default function ProductView({ p, initialColor, measurements }: { p: P; i
 }
 
 function SizeGuide({ p, rec, onPick, available }: { p: P; rec: string | null; onPick: (s: string) => void; available: (s: string) => boolean }) {
-  const chart = chartFor(p.kind, p.category === "kids")!;
+  const chart = chartFor(p.kind, p.category === "kids", p.sizes)!;
   const [unit, setUnit] = useState<"cm" | "in">("cm");
   const [mine, setMine] = useState("");
   const [fit, setFit] = useState<"slim" | "regular" | "relaxed">("regular");
@@ -169,7 +173,7 @@ function SizeGuide({ p, rec, onPick, available }: { p: P; rec: string | null; on
   const key = chart.key;
   const raw = Number(mine);
   const asCm = unit === "in" && key !== "height" ? raw * 2.54 : raw;
-  const found = raw > 0 ? recommendSize(p.kind, { [key]: asCm, fit }, p.category === "kids") : rec;
+  const found = raw > 0 ? recommendSize(p.kind, { [key]: asCm, fit }, p.category === "kids", p.sizes) : rec;
   const keyLabel = key === "height" ? "Height (cm)" : `Your ${key === "chest" ? "chest / bust" : key} (${unit})`;
 
   return (

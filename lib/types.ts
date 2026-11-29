@@ -2,9 +2,15 @@ import type { Brand } from "./brand";
 
 export type Role = "customer" | "admin" | "delivery";
 export const SIZES = ["XS", "S", "M", "L", "XL", "XXL"] as const;
-export type Size = (typeof SIZES)[number] | "Free";
+/** Kidswear chest sizes in inches (22 ≈ 2–3 yrs … 40 ≈ 16 yrs), as printed on Indian kidswear catalogs ("22x32"). */
+export const KID_SIZES = ["22", "24", "26", "28", "30", "32", "34", "36", "38", "40"] as const;
+export type Size = (typeof SIZES)[number] | (typeof KID_SIZES)[number] | "Free";
+export const ALL_SIZES: Size[] = [...SIZES, ...KID_SIZES, "Free"];
+/** Legacy demo categories; live categories are admin-managed in DB.categories. */
 export const CATEGORIES = ["men", "women", "kids", "accessories", "seasonal"] as const;
-export type Category = (typeof CATEGORIES)[number];
+export type Category = string;
+/** A shop category (Admin → Categories). `slug` is what products store in `category` and what /shop?category= uses. */
+export interface CategoryDef { slug: string; label: string; tagline: string; image?: string; active: boolean }
 export const ART_KINDS = ["tee", "shirt", "hoodie", "jacket", "dress", "pants", "skirt", "shorts", "cap", "bag", "scarf", "sneaker"] as const;
 export type ArtKind = (typeof ART_KINDS)[number];
 
@@ -199,6 +205,7 @@ export interface DB {
   delivery?: DeliverySettings;
   memberships?: MembershipPurchase[];
   brand?: Brand;
+  categories?: CategoryDef[];
   analytics?: AnalyticsEvent[];
   integrations?: IntegrationSettings;
   integrationMessages?: IntegrationMessage[];

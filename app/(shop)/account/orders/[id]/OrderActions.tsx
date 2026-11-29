@@ -11,7 +11,7 @@ import { SIZES, type OrderStatus, type Size } from "@/lib/types";
 const CANCEL_REASONS = ["Ordered by mistake", "Found a better price", "Delivery is too slow", "Want to change size/colour", "Other"];
 const RETURN_REASONS = ["Size doesn't fit", "Quality not as expected", "Colour differs from photos", "Received damaged/defective item", "Received wrong item"];
 
-export default function OrderActions({ id, status, returnable, sizes, windowDays }: { id: string; status: OrderStatus; returnable: boolean; sizes: string[]; windowDays: number }) {
+export default function OrderActions({ id, status, returnable, sizes, options, windowDays }: { id: string; status: OrderStatus; returnable: boolean; sizes: string[]; options: Size[]; windowDays: number }) {
   const { toast } = useApp();
   const router = useRouter();
   const [modal, setModal] = useState<null | "cancel" | "return" | "exchange">(null);
@@ -45,7 +45,7 @@ export default function OrderActions({ id, status, returnable, sizes, windowDays
             ))}
           </fieldset>
           {modal === "exchange" && (
-            <div><p className="label">New size (currently {sizes.join(", ")})</p><div className="flex flex-wrap gap-2">{SIZES.map((s) => <button key={s} onClick={() => setSize(s)} className={`chip text-xs ${size === s ? "chip-on" : ""}`}>{s}</button>)}</div></div>
+            <div><p className="label">New size (currently {sizes.join(", ")})</p><div className="flex flex-wrap gap-2">{(options.length ? options : SIZES).map((s) => <button key={s} onClick={() => setSize(s)} className={`chip text-xs ${size === s ? "chip-on" : ""}`}>{s}</button>)}</div></div>
           )}
           {modal !== "cancel" && <p className="rounded-xl bg-zinc-50 p-3 text-xs text-zinc-500 dark:bg-zinc-800/50">Free pickup from your delivery address. Refunds go to your original payment method within 5–7 days of pickup.</p>}
           <button onClick={submit} disabled={pending || (modal === "exchange" && !size)} className={modal === "cancel" ? "btn w-full bg-red-600 text-white hover:bg-red-700" : "btn-primary w-full"}>{pending ? "Submitting…" : modal === "cancel" ? "Confirm cancellation" : "Submit request"}</button>

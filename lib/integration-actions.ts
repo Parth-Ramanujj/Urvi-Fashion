@@ -433,7 +433,7 @@ export async function sendBulkNumbersWhatsApp(input: { numbers: string; message:
     const s = rawIntegrations();
     if (!arthaConfig().configured) fail("Add the Artha API key and session id first");
     const rawList = String(input.numbers ?? "").split(/[\n,;|\t]+/).map((x) => x.trim()).filter(Boolean);
-    const unique = [...new Set(rawList.map((n) => phoneDigits(n, s.whatsapp.defaultCountryCode)).filter((d) => d.length >= 10))].slice(0, 500);
+    const unique = [...new Set(rawList.map((n) => phoneDigits(n, s.whatsapp.defaultCountryCode)).filter((d) => d.length >= 10 && d.length <= 15))].slice(0, 500);
     if (!unique.length) fail("No valid 10-digit phone numbers found");
     const sent = await mutate((d) => {
       const body = renderTemplate(message, { name: "Friend", first: "there", brand: d.brand?.name ?? "", link: storeUrl("/shop") });
@@ -469,7 +469,7 @@ export async function sendProductCampaignWhatsApp(input: {
       const link = storeUrl(firstProd ? `/product/${firstProd.slug}` : "/shop");
       if (input.audience === "numbers") {
         const rawList = String(input.numbers ?? "").split(/[\n,;|\t]+/).map((x) => x.trim()).filter(Boolean);
-        const unique = [...new Set(rawList.map((n) => phoneDigits(n, s.whatsapp.defaultCountryCode)).filter((x) => x.length >= 10))].slice(0, 500);
+        const unique = [...new Set(rawList.map((n) => phoneDigits(n, s.whatsapp.defaultCountryCode)).filter((x) => x.length >= 10 && x.length <= 15))].slice(0, 500);
         if (!unique.length) fail("No valid 10-digit phone numbers found");
         const body = renderTemplate(message, { name: "Friend", first: "there", brand: d.brand?.name ?? "", link });
         for (const digits of unique) queueMessage(d, { channel: "whatsapp", to: digits, body, automation: "product_campaign", status: "queued" });
@@ -513,9 +513,10 @@ export async function sendProductCampaignWhatsApp(input: {
 export async function quickConnectSocialAccount(input: { platform: "instagram" | "facebook"; handle: string }) {
   return run(async () => {
     await requireUser("admin");
+    const platform = oneOf(input.platform, ["instagram", "facebook"] as const, "platform");
     const handle = str(input.handle, 80).replace(/^@+/, "");
-    if (handle.length < 2) fail("Enter your Instagram or Facebook username");
-    const label = `${input.platform}:${handle}`;
+    if (!/^[a-zA-Z0-9._-]{2,80}$/.test(handle)) fail("Enter a valid Instagram or Facebook username");
+    const label = `${platform}:${handle}`;
     await mutate((d) => {
       const s = rawIntegrations();
       const accounts = s.social.accounts.includes(label) ? s.social.accounts : [...s.social.accounts, label];
@@ -536,6 +537,7 @@ export async function uploadPostMedia(form: FormData) {
     const url = await saveUpload(form.get("file"));
     if (!url) fail("Choose an image to upload");
     const base = appBaseUrl();
+    if (process.env.NODE_ENV === "production" && !/^https:\/\//i.test(base)) fail("Set APP_URL to a public HTTPS URL before uploading social media");
     const fullUrl = url.startsWith("http") ? url : (base ? `${base}${url}` : url);
     return { url: fullUrl };
   });

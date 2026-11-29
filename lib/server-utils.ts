@@ -44,6 +44,9 @@ export async function prefs() {
 }
 export const getT = async () => translator((await prefs()).lang);
 export const getBrand = () => db().brand!;
+/** Every category (incl. hidden) in admin order; pass true for only the ones shoppers see. */
+export const getCategories = (liveOnly = false) => (db().categories ?? []).filter((c) => !liveOnly || c.active);
+export const categoryLabel = (slug: string) => db().categories?.find((c) => c.slug === slug)?.label ?? slug;
 
 const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 export async function saveUpload(f: unknown) {

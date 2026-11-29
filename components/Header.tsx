@@ -11,8 +11,6 @@ import { memberProgram } from "@/lib/brand";
 import SearchBar from "./SearchBar";
 import { useApp } from "./Providers";
 
-const NAV = [["men", "nav.men"], ["women", "nav.women"], ["kids", "nav.kids"], ["accessories", "nav.accessories"], ["seasonal", "nav.seasonal"]] as const;
-
 function Menu({ trigger, children, label }: { trigger: React.ReactNode; children: React.ReactNode; label: string }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
@@ -51,7 +49,7 @@ function Bell_() {
 }
 
 export default function Header() {
-  const { t, user, cartCount, setCartOpen, wishlist, theme, setPref, lang, currency, brand } = useApp();
+  const { t, user, cartCount, setCartOpen, wishlist, theme, setPref, lang, currency, brand, categories } = useApp();
   const plus = memberProgram(brand);
   const router = useRouter();
   const path = usePathname();
@@ -66,18 +64,17 @@ export default function Header() {
 
   return (
     <>
-      {brand.announcement.enabled && brand.announcement.text && <div className="no-print hidden bg-zinc-900 px-4 py-1.5 text-center text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900 md:block">{brand.announcement.text}</div>}
+      {brand.announcement.enabled && brand.announcement.text && <div className="no-print bg-zinc-900 px-4 py-2 text-center text-[11px] font-medium tracking-wide text-white/90 dark:bg-zinc-100 dark:text-zinc-900 md:text-xs">{brand.announcement.text}</div>}
       <header className={`no-print sticky top-0 z-40 border-b transition ${scrolled ? "border-zinc-200 bg-white/85 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/85" : "border-transparent bg-white dark:bg-zinc-950"}`}>
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 md:h-16">
           <button onClick={() => setDrawer(true)} className="-ml-2 grid size-10 place-items-center rounded-full md:hidden" aria-label="Open menu"><MenuIcon className="size-6" /></button>
           <Link href="/" aria-label={`${brand.name} home`}><Logo /></Link>
-          <nav className="ml-6 hidden items-center gap-1 lg:flex">
-            {NAV.map(([c, k]) => (
-              <Link key={c} href={`/shop?category=${c}`} className="rounded-full px-3 py-2 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white">{t(k)}</Link>
-            ))}
+          <nav className="ml-8 hidden items-center gap-6 xl:flex">
+            <Link href="/shop?sort=new" className="nav-link">New in</Link>
+            {categories.map((c) => <Link key={c.slug} href={`/shop?category=${c.slug}`} className="nav-link">{c.label}</Link>)}
           </nav>
-          <div className="mx-4 hidden max-w-md flex-1 md:block"><SearchBar /></div>
-          <div className="ml-auto flex items-center">
+          <div className="mx-4 hidden max-w-sm flex-1 md:block xl:ml-auto"><SearchBar /></div>
+          <div className="ml-auto flex items-center xl:ml-0">
             {path !== "/" && <button onClick={() => setMobileSearch(true)} className="grid size-10 place-items-center rounded-full md:hidden" aria-label="Search"><Search className="size-5" /></button>}
             <div className="hidden md:block"><Menu label="Language, currency and theme" trigger={<Globe className="size-5" />}>
               <p className="label px-2 pt-1">Language</p>
@@ -115,8 +112,9 @@ export default function Header() {
             </button>
           </div>
         </div>
-        <nav className="no-scrollbar hidden gap-1 overflow-x-auto px-4 pb-2 md:flex lg:hidden">
-          {NAV.map(([c, k]) => <Link key={c} href={`/shop?category=${c}`} className="chip shrink-0 py-1 text-xs">{t(k)}</Link>)}
+        <nav className="no-scrollbar mx-auto hidden max-w-7xl gap-6 overflow-x-auto px-4 pb-3 md:flex xl:hidden">
+          <Link href="/shop?sort=new" className="nav-link shrink-0">New in</Link>
+          {categories.map((c) => <Link key={c.slug} href={`/shop?category=${c.slug}`} className="nav-link shrink-0">{c.label}</Link>)}
         </nav>
       </header>
 
@@ -126,7 +124,7 @@ export default function Header() {
           <div className="absolute inset-0 animate-fade-in bg-black/40" onClick={() => setDrawer(false)} />
           {/* Any tap on a link or option closes the menu (path-change alone misses same-page links like category filters). */}
           <aside onClick={(e) => (e.target as HTMLElement).closest("a, button") && setDrawer(false)} className="absolute inset-y-0 left-0 flex w-[85%] max-w-xs animate-slide-in-left flex-col overflow-y-auto bg-white dark:bg-zinc-950">
-            <div className="bg-gradient-to-br from-brand-500 to-brand-700 p-5 text-white">
+            <div className="bg-zinc-900 p-5 text-white">
               <button onClick={() => setDrawer(false)} className="float-right rounded-full p-1 hover:bg-white/20" aria-label="Close menu"><X className="size-5" /></button>
               <span className="grid size-12 place-items-center rounded-full bg-white/20 text-lg font-bold">{user ? user.name[0]?.toUpperCase() : <User className="size-6" />}</span>
               {user ? <><p className="mt-3 font-semibold">{user.name}</p><p className="truncate text-xs text-white/80">{user.email ?? user.phone}</p></>
@@ -134,14 +132,15 @@ export default function Header() {
             </div>
             <nav className="p-2">
               <p className="label px-3 pt-3">Shop</p>
-              {NAV.map(([c, k]) => <Link key={c} href={`/shop?category=${c}`} className="flex items-center justify-between rounded-xl px-3 py-3 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-900">{t(k)}<ChevronRight className="size-4 text-zinc-400" /></Link>)}
-              <Link href="/shop?sale=flash" className="flex items-center justify-between rounded-xl px-3 py-3 font-medium text-brand-600 hover:bg-zinc-100 dark:hover:bg-zinc-900">Flash sale ⚡<ChevronRight className="size-4" /></Link>
+              <Link href="/shop?sort=new" className="flex items-center justify-between rounded-xl px-3 py-3 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-900">New in<ChevronRight className="size-4 text-zinc-400" /></Link>
+              {categories.map((c) => <Link key={c.slug} href={`/shop?category=${c.slug}`} className="flex items-center justify-between rounded-xl px-3 py-3 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-900">{c.label}<ChevronRight className="size-4 text-zinc-400" /></Link>)}
+              <Link href="/shop" className="flex items-center justify-between rounded-xl px-3 py-3 font-medium hover:bg-zinc-100 dark:hover:bg-zinc-900">Shop all<ChevronRight className="size-4 text-zinc-400" /></Link>
               <div className="my-2 border-t border-zinc-200 dark:border-zinc-800" />
               {user?.role === "admin" && <MenuLink href="/admin" icon={<LayoutDashboard className="size-4" />}>Admin dashboard</MenuLink>}
               {user?.role === "delivery" && <MenuLink href="/delivery" icon={<Truck className="size-4" />}>My deliveries</MenuLink>}
               <MenuLink href="/account/orders" icon={<Package className="size-4" />}>{t("acct.orders")}</MenuLink>
               <MenuLink href="/account/rewards" icon={<Coins className="size-4" />}>Rewards & referrals</MenuLink>
-              <MenuLink href="/membership" icon={<Crown className="size-4 text-violet-600" />}>{plus} 👑</MenuLink>
+              <MenuLink href="/membership" icon={<Crown className="size-4" />}>{plus}</MenuLink>
               <MenuLink href="/wishlist" icon={<Heart className="size-4" />}>{t("acct.wishlist")}</MenuLink>
               <MenuLink href="/account" icon={<User className="size-4" />}>{t("acct.account")}</MenuLink>
               <MenuLink href="/account/support" icon={<LifeBuoy className="size-4" />}>Help & support</MenuLink>
@@ -170,7 +169,7 @@ export default function Header() {
         {[["/", Home, t("nav.home")], ["/shop", Grid2x2, "Shop"], ["/wishlist", Heart, t("acct.wishlist")], ["#bag", ShoppingBag, "Bag"], [user ? "/account" : "/login", User, user ? t("acct.account") : t("acct.login")]].map(([href, I, label]) => {
           const Icon = I as typeof Home; const on = href === path;
           const inner = <><Icon className="size-5" /><span className="text-[10px] font-medium">{label as string}</span>{href === "#bag" && cartCount > 0 && <span className="absolute right-[30%] top-1 grid size-4 place-items-center rounded-full bg-brand-500 text-[9px] font-bold text-white">{cartCount}</span>}</>;
-          const cls = `relative flex flex-col items-center gap-0.5 py-2 ${on ? "text-brand-600" : "text-zinc-500"}`;
+          const cls = `relative flex flex-col items-center gap-0.5 py-2 ${on ? "text-zinc-900 dark:text-white" : "text-zinc-400"}`;
           return href === "#bag" ? <button key="bag" onClick={() => setCartOpen(true)} className={cls}>{inner}</button> : <Link key={href as string} href={href as string} className={cls}>{inner}</Link>;
         })}
       </nav>

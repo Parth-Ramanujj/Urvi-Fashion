@@ -99,7 +99,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         )}
       </section>
 
-      <OrderActions id={o.id} status={o.status} returnable={returnable} sizes={[...new Set(o.items.map((i) => i.size))]} windowDays={RETURN_WINDOW_DAYS} />
+      <OrderActions id={o.id} status={o.status} returnable={returnable} sizes={[...new Set(o.items.map((i) => i.size))]} options={[...new Set(o.items.flatMap((i) => db().products.find((p) => p.id === i.productId)?.sizes ?? []))]} windowDays={RETURN_WINDOW_DAYS} />
 
       <section className="card divide-y divide-zinc-200 dark:divide-zinc-800">
         {o.items.map((i, k) => (

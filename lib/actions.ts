@@ -12,7 +12,7 @@ import { couponDiscount, computeTotals, DELIVERY, memberDiscount, RETURN_WINDOW_
 import { deliveryFor } from "./delivery";
 import { fail, recordActivity, run, saveUpload, setOrderStatus, str } from "./server-utils";
 import type { Address, CartLine, Coupon, DB, Measurements, PaymentMethod, Size, User } from "./types";
-import { SIZES } from "./types";
+import { ALL_SIZES } from "./types";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^[6-9]\d{9}$/; // Indian mobile numbers
@@ -413,7 +413,7 @@ export async function requestReturn(id: string, type: "return" | "exchange", rea
   return run(async () => {
     const me = await requireUser();
     if (str(reason, 300).length < 3) fail("Please tell us why");
-    if (type === "exchange" && !SIZES.includes(exchangeSize as never)) fail("Choose the size you'd like instead");
+    if (type === "exchange" && !ALL_SIZES.includes(exchangeSize as never)) fail("Choose the size you'd like instead");
     await mutate((d) => {
       const o = d.orders.find((x) => x.id === id && x.userId === me.id);
       if (!o || o.status !== "delivered") fail("Only delivered orders can be returned");

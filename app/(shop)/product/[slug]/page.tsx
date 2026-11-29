@@ -7,7 +7,7 @@ import { currentUser } from "@/lib/auth";
 import { cardData } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { pctOff, unitPrice } from "@/lib/pricing";
-import { getT } from "@/lib/server-utils";
+import { getT, categoryLabel } from "@/lib/server-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -32,14 +32,15 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const purchased = !!user && db().orders.some((o) => o.userId === user.id && o.status === "delivered" && o.items.some((i) => i.productId === p.id));
 
   const ld = { "@context": "https://schema.org", "@type": "Product", name: p.name, brand: { "@type": "Brand", name: p.brand }, description: p.description, sku: p.id,
-    aggregateRating: { "@type": "AggregateRating", ratingValue: p.rating, reviewCount: p.ratingCount },
+    image: p.colors[0]?.images.filter((i) => !i.startsWith("art:")),
+    ...(p.ratingCount > 0 ? { aggregateRating: { "@type": "AggregateRating", ratingValue: p.rating, reviewCount: p.ratingCount } } : {}),
     offers: { "@type": "Offer", priceCurrency: "INR", price, availability: p.variants.some((v) => v.stock > 0) ? "https://schema.org/InStock" : "https://schema.org/OutOfStock" } };
 
   return (
     <div className="mx-auto max-w-7xl px-4 pt-4">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
       <nav className="mb-4 text-xs text-zinc-500">
-        <Link href="/" className="hover:underline">Home</Link> / <Link href={`/shop?category=${p.category}`} className="capitalize hover:underline">{p.category}</Link> / <span>{p.subcategory}</span>
+        <Link href="/" className="hover:text-zinc-900 dark:hover:text-white">Home</Link><span className="mx-1.5">/</span><Link href={`/shop?category=${p.category}`} className="hover:text-zinc-900 dark:hover:text-white">{categoryLabel(p.category)}</Link><span className="mx-1.5">/</span><span className="text-zinc-900 dark:text-white">{p.subcategory}</span>
       </nav>
       <ProductView
         p={{ ...p, price, off: pctOff(p.mrp, price) }}
@@ -47,13 +48,13 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         measurements={user?.measurements ?? null}
       />
       <Reviews productId={p.id} rating={p.rating} count={p.ratingCount} reviews={reviews} canReview={!!user} purchased={purchased} title={t("pdp.reviews")} />
-      {upsell.length > 0 && <Rail title="Upgrade your pick"><ProductRail items={upsell.map(cardData)} /></Rail>}
-      <Rail title={t("pdp.youMayLike")}><ProductRail items={similar.map(cardData)} /></Rail>
-      <Rail title="Complete the look"><ProductRail items={completeLook.map(cardData)} /></Rail>
+      {similar.length > 0 && <Rail title={t("pdp.youMayLike")}><ProductRail items={similar.map(cardData)} /></Rail>}
+      {upsell.length > 0 && <Rail title="Something special"><ProductRail items={upsell.map(cardData)} /></Rail>}
+      {completeLook.length > 0 && <Rail title="More to explore"><ProductRail items={completeLook.map(cardData)} /></Rail>}
     </div>
   );
 }
 
 function Rail({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="mt-14"><h2 className="mb-5 font-display text-2xl font-bold">{title}</h2>{children}</section>;
+  return <section className="mt-20"><h2 className="mb-6 font-display text-2xl font-semibold tracking-tight md:text-3xl">{title}</h2>{children}</section>;
 }

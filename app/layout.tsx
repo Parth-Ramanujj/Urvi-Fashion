@@ -5,7 +5,7 @@ import Providers from "@/components/Providers";
 import { currentUser, publicUser } from "@/lib/auth";
 import { brandCss, iconVersion } from "@/lib/brand";
 import { metaPixelId } from "@/lib/integration-settings";
-import { getBrand, prefs } from "@/lib/server-utils";
+import { getBrand, getCategories, prefs } from "@/lib/server-utils";
 import "./globals.css";
 
 // All font presets are declared; the browser only downloads the ones the brand's preset actually uses.
@@ -35,6 +35,10 @@ export async function generateViewport(): Promise<Viewport> {
 // Applies the "system" theme before paint to avoid a light flash in dark mode.
 const themeScript = `try{if(!document.documentElement.classList.contains('dark')&&!document.documentElement.classList.contains('light')&&matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark')}catch(e){}`;
 
+// Dev only: a service worker left from a production run (or another app on this port) serves stale /_next chunks
+// ("Cannot read properties of undefined (reading 'call')"). Inline so it runs even when those chunks are broken.
+const devUnregisterSw = `if('serviceWorker' in navigator)navigator.serviceWorker.getRegistrations().then(function(rs){if(!rs.length)return;Promise.all(rs.map(function(r){return r.unregister()})).then(function(){return caches.keys()}).then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))}).then(function(){location.reload()})}).catch(function(){})`;
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [p, u] = await Promise.all([prefs(), currentUser()]);
   const brand = getBrand();
@@ -44,10 +48,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <head>
         <style dangerouslySetInnerHTML={{ __html: brandCss(brand) }} />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {process.env.NODE_ENV !== "production" && <script dangerouslySetInnerHTML={{ __html: devUnregisterSw }} />}
       </head>
       <body className="min-h-dvh font-sans">
         <MetaPixel pixelId={metaPixelId()} />
-        <Providers user={u ? publicUser(u) : null} lang={p.lang} currency={p.currency} theme={theme} brand={brand}>{children}</Providers>
+        <Providers user={u ? publicUser(u) : null} lang={p.lang} currency={p.currency} theme={theme} brand={brand} categories={getCategories(true).map(({ slug, label }) => ({ slug, label }))}>{children}</Providers>
       </body>
     </html>
   );

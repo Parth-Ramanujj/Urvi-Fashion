@@ -92,7 +92,7 @@ export async function saveBanners(form: FormData) {
       if (!ART_KINDS.includes(b.art?.kind)) fail(`${n}: choose an art style`);
       const id = /^[\w-]{1,24}$/.test(str(b.id, 24)) ? str(b.id, 24) : newId(6);
       const upload = await saveUpload(form.get(`image-${b.id}`));
-      const image = upload ?? (typeof b.image === "string" && (b.image.startsWith("/api/files/") || b.image.startsWith("https://res.cloudinary.com/")) ? b.image : undefined);
+      const image = upload ?? (typeof b.image === "string" && (b.image.startsWith("/api/files/") || b.image.startsWith("/products/") || b.image.startsWith("https://res.cloudinary.com/")) ? b.image : undefined);
       const fullImage = !!b.fullImage && !!image;
       out.push({
         id, eyebrow: text(b.eyebrow, `${n} eyebrow`, 40), title: text(b.title, `${n} title`, 60, fullImage ? 0 : 1), subtitle: text(b.subtitle, `${n} subtitle`, 140),

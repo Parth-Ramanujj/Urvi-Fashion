@@ -5,7 +5,6 @@ import { Check, SlidersHorizontal, X } from "lucide-react";
 import { useApp } from "./Providers";
 
 type Facets = { sizes: string[]; colors: { name: string; hex: string }[]; fabrics: string[]; brands: string[]; maxPrice: number };
-const CATS = ["men", "women", "kids", "accessories", "seasonal"];
 
 export function useParamsUpdater() {
   const router = useRouter(), path = usePathname(), sp = useSearchParams();
@@ -33,7 +32,7 @@ export function SortSelect({ sorts }: { sorts: Record<string, string> }) {
 
 export default function ShopFilters({ facets }: { facets: Facets }) {
   const { sp, set, pending } = useParamsUpdater();
-  const { t, money } = useApp();
+  const { t, money, categories } = useApp();
   const [open, setOpen] = useState(false);
   const [price, setPrice] = useState(Number(sp.get("max")) || facets.maxPrice);
   useEffect(() => setPrice(Number(sp.get("max")) || facets.maxPrice), [sp, facets.maxPrice]);
@@ -46,7 +45,7 @@ export default function ShopFilters({ facets }: { facets: Facets }) {
     <div className={`space-y-7 transition ${pending ? "opacity-60" : ""}`}>
       {active.length > 0 && <button onClick={() => set(Object.fromEntries(active.map((k) => [k, null])))} className="text-sm font-semibold text-brand-600">{t("common.clear")} ({active.length})</button>}
       <Group title="Category">
-        <div className="flex flex-wrap gap-1.5">{CATS.map((c) => <button key={c} onClick={() => set({ category: sp.get("category") === c ? null : c })} className={`chip text-xs capitalize ${sp.get("category") === c ? "chip-on" : ""}`}>{c}</button>)}</div>
+        <div className="flex flex-wrap gap-1.5">{categories.map((c) => <button key={c.slug} onClick={() => set({ category: sp.get("category") === c.slug ? null : c.slug })} className={`chip text-xs ${sp.get("category") === c.slug ? "chip-on" : ""}`}>{c.label}</button>)}</div>
       </Group>
       <Group title={`Price · up to ${money(price)}`}>
         <input type="range" min={0} max={facets.maxPrice} step={100} value={price} onChange={(e) => setPrice(+e.target.value)} onPointerUp={() => set({ max: price >= facets.maxPrice ? null : String(price) })} onKeyUp={() => set({ max: price >= facets.maxPrice ? null : String(price) })} className="w-full accent-brand-500" aria-label="Maximum price" />

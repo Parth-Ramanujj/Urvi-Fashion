@@ -6,7 +6,8 @@ import ProductImage from "../ProductImage";
 type Slide = { type: "img"; src: string } | { type: "spin"; src: string } | { type: "video"; src: string };
 
 export default function Gallery({ images, video, name }: { images: string[]; video?: string; name: string }) {
-  const slides: Slide[] = [...images.map((src) => ({ type: "img" as const, src })), { type: "spin", src: images[0] }, ...(video ? [{ type: "video" as const, src: video }] : [])];
+  const slides: Slide[] = [...images.map((src) => ({ type: "img" as const, src })), // the fake 360° spin only makes sense for the built-in generated art, not real photos
+    ...(images[0]?.startsWith("art:") ? [{ type: "spin" as const, src: images[0] }] : []), ...(video ? [{ type: "video" as const, src: video }] : [])];
   const [i, setI] = useState(0);
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
   const [lightbox, setLightbox] = useState(false);
@@ -29,7 +30,7 @@ export default function Gallery({ images, video, name }: { images: string[]; vid
       </div>
 
       {/* Desktop: hover-zoom main image */}
-      <div className="relative hidden aspect-[4/5] flex-1 cursor-zoom-in overflow-hidden rounded-3xl bg-zinc-100 md:block dark:bg-zinc-800"
+      <div className="relative hidden aspect-[4/5] flex-1 cursor-zoom-in overflow-hidden rounded-2xl bg-surface md:block"
         onMouseMove={(e) => { if (slides[i].type !== "img") return; const r = e.currentTarget.getBoundingClientRect(); setZoom({ x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 }); }}
         onMouseLeave={() => setZoom(null)} onClick={() => slides[i].type === "img" && setLightbox(true)}>
         <div key={`${images[0]}-${i}`} className="h-full w-full animate-fade-in transition-transform duration-200" style={zoom ? { transform: "scale(2.2)", transformOrigin: `${zoom.x}% ${zoom.y}%` } : undefined}>{render(slides[i])}</div>
@@ -39,7 +40,7 @@ export default function Gallery({ images, video, name }: { images: string[]; vid
       {/* Mobile: swipeable carousel */}
       <div className="relative -mx-4 md:hidden">
         <div ref={track} className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto" onScroll={(e) => setI(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
-          {slides.map((s, k) => <button key={k} onClick={() => s.type === "img" && setLightbox(true)} className="aspect-[4/5] w-full shrink-0 snap-center overflow-hidden bg-zinc-100 dark:bg-zinc-800" aria-label="Open full screen">{render(s)}</button>)}
+          {slides.map((s, k) => <button key={k} onClick={() => s.type === "img" && setLightbox(true)} className="aspect-[4/5] w-full shrink-0 snap-center overflow-hidden bg-surface dark:bg-surface0" aria-label="Open full screen">{render(s)}</button>)}
         </div>
         <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-1.5">{slides.map((_, k) => <span key={k} className={`h-1.5 rounded-full bg-zinc-900 transition-all dark:bg-white ${k === i ? "w-5" : "w-1.5 opacity-30"}`} />)}</div>
       </div>

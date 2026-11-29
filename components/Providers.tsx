@@ -7,10 +7,12 @@ import { formatMoney, translator, type Currency, type Lang } from "@/lib/i18n";
 import type { CartLine } from "@/lib/types";
 import type { PublicUser } from "@/lib/auth";
 import type { Brand } from "@/lib/brand";
+export type NavCategory = { slug: string; label: string };
 
 type Toast = { id: number; msg: string; kind: "ok" | "err" };
 type Ctx = {
   brand: Brand;
+  categories: NavCategory[];
   user: PublicUser | null;
   lang: Lang; currency: Currency; theme: string;
   t: ReturnType<typeof translator>;
@@ -40,7 +42,7 @@ export function trackEvent(
   } catch {}
 }
 
-export default function Providers({ children, user, lang, currency, theme: initialTheme, brand }: { children: React.ReactNode; user: PublicUser | null; lang: Lang; currency: Currency; theme: string; brand: Brand }) {
+export default function Providers({ children, user, lang, currency, theme: initialTheme, brand, categories }: { children: React.ReactNode; user: PublicUser | null; lang: Lang; currency: Currency; theme: string; brand: Brand; categories: NavCategory[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const lastTrackedPath = useRef<string>("");
@@ -56,6 +58,7 @@ export default function Providers({ children, user, lang, currency, theme: initi
   // Installable app: register the service worker and keep the browser's install prompt for our "Install app" buttons.
   useEffect(() => {
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") navigator.serviceWorker.register("/sw.js").catch(() => {});
+
     const onPrompt = (e: Event) => { e.preventDefault(); setInstallEvt(e as Event & { prompt: () => Promise<void> }); };
     const onInstalled = () => setInstallEvt(null);
     addEventListener("beforeinstallprompt", onPrompt); addEventListener("appinstalled", onInstalled);
@@ -103,7 +106,7 @@ export default function Providers({ children, user, lang, currency, theme: initi
   }, [router]);
 
   const value = useMemo<Ctx>(() => ({
-    brand, user, lang, currency, theme, t: translator(lang), money: (v) => formatMoney(v, currency), setPref,
+    brand, categories, user, lang, currency, theme, t: translator(lang), money: (v) => formatMoney(v, currency), setPref,
     cart, cartCount: cart.reduce((s, l) => s + l.qty, 0), cartOpen, setCartOpen,
     addToCart: (l) => {
       trackEvent("add_to_cart", { productId: l.productId, productName: l.name, slug: l.slug, meta: `${l.color}, ${l.size} × ${l.qty}` });
@@ -129,7 +132,7 @@ export default function Providers({ children, user, lang, currency, theme: initi
     },
     toast,
     canInstall: !!installEvt, install: () => { installEvt?.prompt(); setInstallEvt(null); },
-  }), [brand, user, lang, currency, theme, setPref, cart, cartOpen, wishlist, toast, installEvt]);
+  }), [brand, categories, user, lang, currency, theme, setPref, cart, cartOpen, wishlist, toast, installEvt]);
 
   return (
     <C.Provider value={value}>

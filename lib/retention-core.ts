@@ -2,6 +2,7 @@
 // Pure functions over the DB object (no I/O) so they can run inside mutate().
 import { randomBytes } from "node:crypto";
 import { DEFAULT_BRAND } from "./brand.ts";
+import { buildGirlsCatalog, DEFAULT_CATEGORIES, LEGACY_CATEGORIES } from "./girls-catalog.ts";
 import { mergeIntegrationDefaults, queueAutomation, storeUrl } from "./automation-core.ts";
 import type { DB, DeliverySettings, MembershipPlan, Order, RetentionSettings, Tier, User } from "./types";
 
@@ -48,6 +49,44 @@ export const DEFAULT_RETENTION: RetentionSettings = {
 const id = () => randomBytes(9).toString("base64url");
 export const newReferralCode = (name: string) => `${(name.replace(/[^a-z]/gi, "").slice(0, 5) || "TH").toUpperCase()}${randomBytes(2).toString("hex").toUpperCase()}`;
 
+const HERO_BANNERS = [
+  { id: "festive", eyebrow: "The Festive Edit", title: "Festive wear for\nlittle stars", subtitle: "Hand-embroidered plazo, sharara and Afghani sets in jewel tones — ready for every celebration.", cta: "Shop festive", href: "/shop?category=ethnic-sets", from: "#f4f1ec", to: "#efe7dc", image: "/products/banner-festive.webp", badge: "Up to 40% off" },
+  { id: "lehenga", eyebrow: "Lehenga Choli", title: "Made to twirl", subtitle: "Flared, floral and wedding-ready lehengas for girls 2–12 years.", cta: "Shop lehengas", href: "/shop?category=lehenga-choli", from: "#f4f1ec", to: "#f1e6e3", image: "/products/banner-lehenga.webp" },
+  { id: "coords", eyebrow: "New: Co-ord Sets", title: "Smart sets,\neasy days", subtitle: "Peplum blazers, denim sets and shirt-plazo pairs that need no styling.", cta: "Shop co-ords", href: "/shop?category=co-ord-sets", from: "#f4f1ec", to: "#e9e8e3", image: "/products/banner-coords.webp" },
+];
+
+const DEMO_EMAILS = new Set(["demo@threadly.dev", "rider@threadly.dev", "rider2@threadly.dev"]);
+const DEMO_COUPONS = new Set(["STYLE20", "FLAT500", "MONSOON15"]);
+
+/**
+ * One-time launch cleanup: removes only what the demo seed created (example.com shoppers, demo/rider logins, their
+ * orders/reviews/coins, drawn-art products, demo coupons) and blanks placeholder business details. The admin login stays.
+ */
+export function removeDemoData(d: DB) {
+  const users = new Set(d.users.filter((u) => u.email?.endsWith("@example.com") || DEMO_EMAILS.has(u.email ?? "")).map((u) => u.id));
+  const products = new Set(d.products.filter((p) => p.colors.some((c) => c.images.some((i) => i.startsWith("art:")))).map((p) => p.id));
+  const mine = <T extends { userId?: string | null }>(xs: T[] | undefined) => (xs ?? []).filter((x) => !x.userId || !users.has(x.userId));
+  d.users = d.users.filter((u) => !users.has(u.id));
+  d.orders = mine(d.orders);
+  d.reviews = mine(d.reviews).filter((r) => !products.has(r.productId));
+  d.coinLedger = mine(d.coinLedger);
+  d.waitlist = mine(d.waitlist).filter((w) => !products.has(w.productId));
+  d.memberships = mine(d.memberships);
+  d.notifications = mine(d.notifications);
+  d.tickets = mine(d.tickets);
+  d.analytics = mine(d.analytics);
+  d.products = d.products.filter((p) => !products.has(p.id));
+  d.coupons = d.coupons.filter((c) => !DEMO_COUPONS.has(c.code));
+  for (const u of d.users) if (u.referredBy && users.has(u.referredBy)) delete u.referredBy;
+  if (d.brand) {
+    d.brand.showDemoLogins = false;
+    // placeholder details from the demo brand must never reach invoices or the footer
+    const D = DEFAULT_BRAND;
+    if (d.brand.contact.email === D.contact.email) d.brand.contact = { email: "", phone: "", whatsapp: "", address: "" };
+    if (d.brand.legal.gstin === D.legal.gstin) d.brand.legal = { ...d.brand.legal, company: "", gstin: "", address: "" };
+  }
+}
+
 /** Backfill fields for data created before retention existed. Returns true if anything changed. */
 export function migrate(d: DB) {
   let changed = false;
@@ -62,8 +101,35 @@ export function migrate(d: DB) {
     const merged = mergeIntegrationDefaults(d.integrations);
     if (JSON.stringify(merged) !== JSON.stringify(d.integrations)) { d.integrations = merged; changed = true; }
   }
+  if (!d.categories) {
+    // One-time switch to the real girls' wear catalog: demo products with generated art are hidden (not deleted).
+    d.categories = [...structuredClone(DEFAULT_CATEGORIES), ...LEGACY_CATEGORIES];
+    for (const p of d.products) if (p.colors.some((c) => c.images.some((i) => i.startsWith("art:")))) p.active = false;
+    const have = new Set(d.products.map((p) => p.id));
+    d.products.unshift(...buildGirlsCatalog().filter((p) => !have.has(p.id)));
+    d.banners = HERO_BANNERS.map((b) => ({ ...b, art: { kind: "dress", hex: "#f4f1ec" }, active: true }));
+    changed = true;
+  }
   if (!d.brand) { d.brand = structuredClone(DEFAULT_BRAND); changed = true; }
   else for (const k of Object.keys(DEFAULT_BRAND) as (keyof typeof DEFAULT_BRAND)[]) if (d.brand[k] === undefined) { (d.brand as unknown as Record<string, unknown>)[k] = structuredClone(DEFAULT_BRAND[k]); changed = true; }
+  if (d.version < 2) { removeDemoData(d); d.version = 2; changed = true; }
+  if (d.version < 3) {
+    // add the "worn by a model" photo next to each catalog cutout, unless the admin already changed that colour's photos
+    for (const p of d.products) if (p.id.startsWith("gw-")) for (const c of p.colors)
+      if (c.images.length === 1 && /^\/products\/[\w-]+\.webp$/.test(c.images[0]) && !c.images[0].endsWith("-model.webp")) c.images.push(c.images[0].replace(".webp", "-model.webp"));
+    d.version = 3; changed = true;
+  }
+  if (d.version < 5) {
+    // show only the worn-by-model photo, for colours still holding the original catalog pair (admin edits are kept)
+    const base = (i: string) => i.replace("-model.webp", ".webp");
+    for (const p of d.products) if (p.id.startsWith("gw-")) for (const c of p.colors)
+      if (c.images.length && c.images.every((i) => /^\/products\/[\w-]+\.webp$/.test(i) && base(i) === base(c.images[0]))) c.images = [base(c.images[0]).replace(".webp", "-model.webp")];
+    for (const c of d.categories ?? []) {
+      const worn = c.image?.replace(".webp", "-model.webp");
+      if (worn && DEFAULT_CATEGORIES.some((x) => x.image === worn)) c.image = worn;
+    }
+    d.version = 5; changed = true;
+  }
   for (const k of ["membership", "birthday", "social"] as const) if (!d.retention[k]) { (d.retention as unknown as Record<string, unknown>)[k] = structuredClone(DEFAULT_RETENTION[k]); changed = true; }
   if (!d.retention.referral.rewardType) { d.retention.referral.rewardType = "coins"; changed = true; }
   for (const u of d.users) {

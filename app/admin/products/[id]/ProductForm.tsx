@@ -5,18 +5,18 @@ import { ImagePlus, Plus, Trash2, X } from "lucide-react";
 import ProductImage from "@/components/ProductImage";
 import { useApp } from "@/components/Providers";
 import { saveProduct } from "@/lib/admin-actions";
-import { ART_KINDS, CATEGORIES, SIZES, type Product, type Size } from "@/lib/types";
+import { ALL_SIZES, ART_KINDS, KID_SIZES, SIZES, type CategoryDef, type Product, type Size } from "@/lib/types";
 import { useAct } from "../../_ui";
 
 type ColorRow = { name: string; hex: string; images: string[]; files: File[] };
-const ALL: Size[] = [...SIZES, "Free"];
+const ALL = ALL_SIZES;
 
-export default function ProductForm({ product: p }: { product: Product | null }) {
+export default function ProductForm({ product: p, categories }: { product: Product | null; categories: CategoryDef[] }) {
   const router = useRouter();
   const { money } = useApp();
   const { pending, act } = useAct();
   const [f, setF] = useState({
-    name: p?.name ?? "", brand: p?.brand ?? "", category: p?.category ?? "men", subcategory: p?.subcategory ?? "", kind: p?.kind ?? "tee", fabric: p?.fabric ?? "Cotton",
+    name: p?.name ?? "", brand: p?.brand ?? "", category: p?.category ?? (categories.find((c) => c.active) ?? categories[0])?.slug ?? "", subcategory: p?.subcategory ?? "", kind: p?.kind ?? "tee", fabric: p?.fabric ?? "Cotton",
     description: p?.description ?? "", details: (p?.details ?? []).join("\n"), mrp: String(p?.mrp ?? ""), price: String(p?.price ?? ""), video: p?.video ?? "", active: p?.active ?? true,
   });
   const [sizes, setSizes] = useState<Size[]>(p?.sizes ?? ["S", "M", "L", "XL"]);
@@ -59,7 +59,7 @@ export default function ProductForm({ product: p }: { product: Product | null })
           <label className="sm:col-span-2"><span className="label">Name</span><input required value={f.name} onChange={set("name")} className="input" /></label>
           <label><span className="label">Brand</span><input required value={f.brand} onChange={set("brand")} className="input" /></label>
           <label><span className="label">Fabric</span><input value={f.fabric} onChange={set("fabric")} className="input" /></label>
-          <label><span className="label">Category</span><select value={f.category} onChange={set("category")} className="input capitalize">{CATEGORIES.map((x) => <option key={x}>{x}</option>)}</select></label>
+          <label><span className="label">Category</span><select value={f.category} onChange={set("category")} className="input">{categories.map((x) => <option key={x.slug} value={x.slug}>{x.label}{x.active ? "" : " (hidden)"}</option>)}</select></label>
           <label><span className="label">Subcategory</span><input value={f.subcategory} onChange={set("subcategory")} placeholder="e.g. T-Shirts" className="input" /></label>
           <label><span className="label">Product type (art & size guide)</span><select value={f.kind} onChange={set("kind")} className="input capitalize">{ART_KINDS.map((x) => <option key={x}>{x}</option>)}</select></label>
           <label><span className="label">Video preview URL (optional)</span><input type="url" value={f.video} onChange={set("video")} placeholder="https://…/clip.mp4" className="input" /></label>
@@ -101,7 +101,10 @@ export default function ProductForm({ product: p }: { product: Product | null })
         <section className="card p-5">
           <h2 className="font-semibold">Sizes, stock & variant pricing</h2>
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {ALL.map((s) => <button type="button" key={s} onClick={() => setSizes(sizes.includes(s) ? sizes.filter((x) => x !== s) : ALL.filter((x) => x === s || sizes.includes(x)))} className={`chip text-xs ${sizes.includes(s) ? "chip-on" : ""}`} aria-pressed={sizes.includes(s)}>{s}</button>)}
+            <span className="mr-1 self-center text-[11px] text-zinc-500">Kids (chest inches):</span>
+            {KID_SIZES.map((s) => <button type="button" key={s} onClick={() => setSizes(sizes.includes(s) ? sizes.filter((x) => x !== s) : ALL.filter((x) => x === s || sizes.includes(x)))} className={`chip text-xs ${sizes.includes(s) ? "chip-on" : ""}`} aria-pressed={sizes.includes(s)}>{s}</button>)}
+            <span className="ml-2 mr-1 self-center text-[11px] text-zinc-500">Letter:</span>
+            {[...SIZES, "Free" as Size].map((s) => <button type="button" key={s} onClick={() => setSizes(sizes.includes(s) ? sizes.filter((x) => x !== s) : ALL.filter((x) => x === s || sizes.includes(x)))} className={`chip text-xs ${sizes.includes(s) ? "chip-on" : ""}`} aria-pressed={sizes.includes(s)}>{s}</button>)}
           </div>
           <div className="mt-4 overflow-x-auto">
             <table className="text-sm">

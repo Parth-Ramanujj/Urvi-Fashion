@@ -2,17 +2,48 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "./auth";
 import { newId } from "./crypto";
-import { mutate } from "./db";
+import { db, mutate } from "./db";
 import { deliverInBackground } from "./integrations";
 import { artImages } from "./seed";
 import { fail, run, saveUpload, setOrderStatus, str } from "./server-utils";
-import { ART_KINDS, CATEGORIES, FLOW, SIZES, type Coupon, type OrderStatus, type Product, type Role, type Size, type Variant } from "./types";
+import { ALL_SIZES, ART_KINDS, FLOW, type CategoryDef, type Coupon, type OrderStatus, type Product, type Role, type Variant } from "./types";
 
-const ALL_SIZES: Size[] = [...SIZES, "Free"];
+const catSlugs = () => (db().categories ?? []).map((c) => c.slug);
+/** Images we serve ourselves (uploads, bundled catalog photos) or from the configured CDN. */
+const ownImage = (s: unknown): s is string => typeof s === "string" && (s.startsWith("/api/files/") || s.startsWith("/products/") || s.startsWith("https://res.cloudinary.com/"));
 const HEX = /^#[0-9a-f]{6}$/i;
 const num = (v: unknown, min = 0, max = 1e7) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= min && n <= max ? n : NaN; };
 const slugify = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 const touchAdmin = () => revalidatePath("/", "layout");
+
+/* ---------------- Categories ---------------- */
+/** FormData: "data" = JSON CategoryDef[] (in display order), "image-<slug>" = new cover photo. */
+export async function saveCategories(form: FormData) {
+  return run(async () => {
+    await requireUser("admin");
+    let list: CategoryDef[];
+    try { list = JSON.parse(String(form.get("data"))); } catch { fail("Invalid category data"); }
+    if (!Array.isArray(list!) || !list.length || list.length > 30) fail("Keep between 1 and 30 categories");
+    const out: CategoryDef[] = [];
+    for (const [i, c] of list.entries()) {
+      const slug = str(c.slug, 30).toLowerCase();
+      if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fail(`Category ${i + 1}: URL name may only use a–z, 0–9 and dashes`);
+      if (out.some((x) => x.slug === slug)) fail(`Two categories use the URL name "${slug}"`);
+      const label = str(c.label, 40);
+      if (!label) fail(`Category ${i + 1}: name is required`);
+      const upload = await saveUpload(form.get(`image-${c.slug}`));
+      out.push({ slug, label, tagline: str(c.tagline, 120), image: upload ?? (ownImage(c.image) ? c.image : undefined), active: !!c.active });
+    }
+    await mutate((d) => {
+      const kept = new Set(out.map((c) => c.slug));
+      const orphan = d.products.find((p) => !kept.has(p.category));
+      if (orphan) fail(`"${orphan.name}" is still in category "${orphan.category}" — move its products first, or hide the category instead of deleting it`);
+      d.categories = out;
+    });
+    touchAdmin();
+    return out;
+  });
+}
 
 /* ---------------- Products ---------------- */
 type ProductInput = {
@@ -29,7 +60,7 @@ export async function saveProduct(form: FormData) {
     try { d = JSON.parse(String(form.get("data"))); } catch { fail("Invalid product data"); }
     const name = str(d.name, 120), brand = str(d.brand, 60);
     if (name.length < 2 || !brand) fail("Name and brand are required");
-    if (!CATEGORIES.includes(d.category as never)) fail("Choose a category");
+    if (!catSlugs().includes(d.category)) fail("Choose a category");
     if (!ART_KINDS.includes(d.kind as never)) fail("Choose a product type");
     const mrp = num(d.mrp, 1), price = num(d.price, 1);
     if (Number.isNaN(mrp) || Number.isNaN(price)) fail("Enter valid prices");
@@ -46,7 +77,7 @@ export async function saveProduct(form: FormData) {
       const cname = str(c.name, 30);
       if (!cname || !HEX.test(c.hex)) fail(`Colour ${i + 1} needs a name and a valid hex`);
       const uploaded = (await Promise.all(form.getAll(`img${i}`).slice(0, 8).map(saveUpload))).filter(Boolean) as string[];
-      const kept = (c.images ?? []).filter((s) => typeof s === "string" && (s.startsWith("/api/files/") || s.startsWith("https://res.cloudinary.com/")));
+      const kept = (c.images ?? []).filter(ownImage);
       const images = [...kept, ...uploaded].slice(0, 10);
       colors.push({ name: cname, hex: c.hex.toLowerCase(), images: images.length ? images : artImages(d.kind as Product["kind"], c.hex.toLowerCase()) });
     }
@@ -149,12 +180,12 @@ export async function bulkImportProducts(csvText: string) {
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i];
       const name = str(col(r, "name"), 120), brand = str(col(r, "brand"), 60);
-      const cat = str(col(r, "category"), 20).toLowerCase();
+      const cat = str(col(r, "category"), 30).toLowerCase();
       const kindRaw = str(col(r, "kind") || "tee", 20).toLowerCase();
       const kind = (ART_KINDS.includes(kindRaw as never) ? kindRaw : "tee") as Product["kind"];
       const mrp = num(col(r, "mrp"), 1), price = num(col(r, "price"), 1);
       if (name.length < 2 || !brand) { errors.push(`Row ${i + 1}: name and brand are required`); continue; }
-      if (!CATEGORIES.includes(cat as never)) { errors.push(`Row ${i + 1}: category must be one of ${CATEGORIES.join(", ")}`); continue; }
+      if (!catSlugs().includes(cat)) { errors.push(`Row ${i + 1}: category must be one of ${catSlugs().join(", ")}`); continue; }
       if (Number.isNaN(mrp) || Number.isNaN(price) || price > mrp) { errors.push(`Row ${i + 1}: invalid mrp/price`); continue; }
       const sizesRaw = (col(r, "sizes") || "S,M,L,XL").split(/[|,/]+/).map((s) => s.trim().toUpperCase());
       const sizes = ALL_SIZES.filter((s) => sizesRaw.includes(s.toUpperCase()));

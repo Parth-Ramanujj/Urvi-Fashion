@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { computeTotals, couponDiscount, unitPrice } from "../lib/pricing.ts";
 import { recommendSize } from "../lib/sizes.ts";
-import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, maxRedeemable, tierOf } from "../lib/retention-core.ts";
+import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, maxRedeemable, migrate, tierOf } from "../lib/retention-core.ts";
 import { deliveryFor } from "../lib/delivery.ts";
 import { brandCss, palette } from "../lib/brand.ts";
 import { hashPassword, verifyPassword } from "../lib/crypto.ts";
@@ -140,5 +140,24 @@ assert.notEqual(a.secret, b.secret);
   assert.equal(verifyPassword("Secret123", undefined), false);
   assert.equal(verifyPassword("Secret123", "malformed-without-colon"), false);
   assert.equal(verifyPassword("Secret123", "abc:def"), false);
+}
+{ // launch cleanup: a seeded store keeps only the admin, the real catalog and no demo coupons/orders/hints
+  const d = buildSeed(); migrate(d);
+  assert.deepEqual(d.users.map((u) => u.role), ["admin"]);
+  assert.equal(d.orders.length, 0); assert.equal(d.reviews.length, 0);
+  assert.ok(d.products.length > 0 && d.products.every((p) => p.colors.every((c) => !c.images[0].startsWith("art:"))));
+  assert.ok(!d.coupons.some((c) => c.code === "FLAT500"));
+  assert.equal(d.brand!.showDemoLogins, false); assert.equal(d.brand!.legal.gstin, "");
+  assert.ok(d.products.every((p) => p.colors.every((c) => c.images.length === 1 && c.images[0].endsWith("-model.webp")))); // worn photo only
+  assert.ok(d.categories!.filter((c) => c.active).every((c) => c.image?.endsWith("-model.webp")));
+  { // an older store holding the cutout+worn pair is switched to the worn photo; an admin-uploaded photo is left alone
+    const old = buildSeed(); old.version = 4; old.categories = undefined; migrate(old);
+    const p = old.products.find((x) => x.id.startsWith("gw-"))!;
+    p.colors[0].images = ["/products/x.webp", "/products/x-model.webp"]; p.colors[1 % p.colors.length].images = ["/api/files/mine.jpg"];
+    old.version = 4; migrate(old);
+    assert.deepEqual(p.colors[0].images, ["/products/x-model.webp"]);
+    if (p.colors.length > 1) assert.deepEqual(p.colors[1].images, ["/api/files/mine.jpg"]);
+  }
+  assert.equal(migrate(d), false); // runs once
 }
 console.log("selfcheck: all passed");

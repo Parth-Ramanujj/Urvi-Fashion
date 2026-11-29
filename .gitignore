@@ -48,3 +48,12 @@ next-env.d.ts
 
 # local editor/agent config
 /.claude/
+
+# catalog source photos (supplier logos) and logo trials: inputs for scripts/, never served
+/public/cloths/
+/logo-samples/
+# only the worn-by-model photos and banners are used by the site; garment-only cutouts stay local
+/public/products/*.webp
+!/public/products/*-model.webp
+!/public/products/banner-*.webp
+__pycache__/
