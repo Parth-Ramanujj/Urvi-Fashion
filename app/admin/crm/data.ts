@@ -4,6 +4,7 @@ import { ensureIntegrations } from "@/lib/automation-core";
 import { integrationView, rawIntegrations } from "@/lib/integration-settings";
 import { metaAdsConfigured, metaCampaigns, metaInsights } from "@/lib/meta";
 import { listTemplates, metaErrorText, type WaTemplate } from "@/lib/meta-messaging";
+import { metaSetupGuide } from "@/lib/meta-setup-guide";
 import { unitPrice } from "@/lib/pricing";
 import type { IntegrationMessage } from "@/lib/types";
 import { segmentCustomers } from "../retention/segments";
@@ -140,6 +141,16 @@ export async function crmData(): Promise<CrmData> {
     threads,
     conversations,
     templates,
+    guide: metaSetupGuide({
+      whatsapp: settings.whatsapp.configured,
+      social: settings.social.configured,
+      instagram: !!raw.social.igUserId,
+      appSecret: settings.meta.appSecretSet,
+      webhookSeen: !!settings.lastWebhookAt,
+      templates: templates.length,
+      webhookUrl: settings.webhookUrl,
+      verifyToken: settings.meta.verifyToken,
+    }),
     meta: { insight: metaInsight, campaigns: metaCampaignRows, configured: metaConfigured },
     errors,
   };

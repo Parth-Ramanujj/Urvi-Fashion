@@ -6,7 +6,7 @@ import { DEFAULT_AUTOMATION_DEFS, ensureIntegrations, mergeIntegrationDefaults }
 import { db, mutate } from "@/lib/db";
 import { runIntegrationCron } from "@/lib/integrations";
 import { integrationView, rawIntegrations } from "@/lib/integration-settings";
-import { listTemplates, metaErrorText, pagesForToken, testSocial, testWhatsApp } from "@/lib/meta-messaging";
+import { listTemplates, metaErrorText, pagesForToken, pageTokenFor, testSocial, testWhatsApp } from "@/lib/meta-messaging";
 import { fail, run, str } from "@/lib/server-utils";
 import type { Automation, AutomationKey, IntegrationSettings, WhatsAppAutoReplyRule } from "@/lib/types";
 import { bool, cleanRules, external, int } from "./shared";
@@ -179,10 +179,15 @@ type AutoSocial =
 /** Find a Page this token manages and connect it. Never fails the caller: returns why it could not. */
 async function autoConnectSocial(token: string, wantedPageId?: string): Promise<AutoSocial> {
   try {
-    const pages = await pagesForToken(token);
+    const pages = await pagesForToken(token).catch(() => []);
     // Prefer the requested Page, then one that has Instagram linked.
-    const page = pages.find((p) => p.id === wantedPageId) ?? (wantedPageId ? undefined : pages.find((p) => p.instagram_business_account) ?? pages[0]);
-    if (!page?.access_token) return { status: "none", reason: wantedPageId ? "This token cannot manage that Page." : "This token has no Facebook Page." };
+    let page: { id: string; access_token?: string } | undefined =
+      pages.find((p) => p.id === wantedPageId) ?? (wantedPageId ? undefined : pages.find((p) => p.instagram_business_account) ?? pages[0]);
+    // me/accounts can be empty for system users; asking the Page directly still works when it is assigned.
+    if (!page && wantedPageId) page = { id: wantedPageId, access_token: await pageTokenFor(token, wantedPageId) };
+    if (!page?.access_token) {
+      return { status: "none", reason: wantedPageId ? "This token cannot manage that Page (assign the Page to the system user)." : "No Facebook Page found on this token." };
+    }
     const info = await testSocial({ pageId: page.id, pageToken: page.access_token });
     await mutate((d) => {
       const s = ensureIntegrations(d);

@@ -5,6 +5,7 @@ import { useApp } from "@/components/Providers";
 import { connectSocial, connectWhatsApp, disconnectAccount, saveIntegrationSettings, saveWebhookSettings } from "@/lib/crm/settings-actions";
 import { sendWhatsAppTest } from "@/lib/crm/whatsapp-actions";
 import { useAct } from "../_ui";
+import { SetupGuide } from "./SetupGuide";
 import type { CrmData } from "./types";
 import { ago } from "./ui-utils";
 
@@ -54,6 +55,7 @@ export function SettingsPanel({ data }: { data: CrmData }) {
 
   return (
     <div className="space-y-8">
+      <SetupGuide steps={data.guide} />
       <section className="space-y-3">
         <div><h2 className="text-lg font-semibold">Connect accounts</h2><p className="text-xs text-zinc-500">Use your own Meta accounts. Tokens stay on the server; the browser only sees a mask.</p></div>
         <div className="grid gap-4 lg:grid-cols-3">

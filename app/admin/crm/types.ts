@@ -1,5 +1,6 @@
 import type { IntegrationMessage, IntegrationView, SocialPost, SocialRule } from "@/lib/types";
 import type { WaTemplate } from "@/lib/meta-messaging";
+import type { GuideStep } from "@/lib/meta-setup-guide";
 import type { Segment } from "../retention/segments";
 
 export type LeadTemp = "hot" | "warm" | "cold";
@@ -57,6 +58,8 @@ export interface CrmData {
   conversations: CrmConversation[];
   /** Approved WhatsApp templates of the connected account. */
   templates: WaTemplate[];
+  /** Step-by-step Meta setup with live ticks for the steps the CRM can check. */
+  guide: GuideStep[];
   meta: { insight: CrmMetaInsight | null; campaigns: CrmMetaCampaign[]; configured: boolean };
   errors: string[];
 }

@@ -34,7 +34,7 @@ export function metaErrorText(e: unknown): string {
   if (e.code === 0 && /reach/i.test(m)) return "Could not reach Meta. Check the internet connection and try again.";
   if (e.code === 190) return "This access token has expired or is wrong. Create a new token in Meta and press Save & test again.";
   if (e.code === 10 || e.code === 200 || (e.code >= 200 && e.code < 300) || e.code === 3) {
-    return "This token doesn't have the needed permission. In Meta Business settings, give it whatsapp_business_messaging, whatsapp_business_management, pages_messaging, pages_manage_metadata and instagram_manage_messages.";
+    return "This token is missing a permission or the account isn't assigned to it. Open Setup guide step 5: assign the WhatsApp account, Page and Instagram to the system user, tick every listed permission, then generate a new token.";
   }
   if (e.code === 100 && /does not exist|unsupported get|cannot be loaded|missing permissions/i.test(m)) {
     return "Meta could not find this ID, or the token can't open it. Check the ID and that the token belongs to the same business.";
@@ -133,6 +133,12 @@ export async function pagesForToken(token: string) {
     { token, query: { fields: "id,name,access_token,instagram_business_account{id,username}", limit: "50" } },
   );
   return (res.data ?? []).filter((p) => p.access_token);
+}
+
+/** Page token for one Page, using a token (e.g. the system-user token) that manages it. More reliable than me/accounts. */
+export async function pageTokenFor(token: string, pageId: string) {
+  const res = await graph<{ id: string; name?: string; access_token?: string }>(pageId, { token, query: { fields: "id,name,access_token" } });
+  return res.access_token ?? "";
 }
 
 /** DM inside Meta's 24-hour window (Messenger or Instagram, both through the Page). */

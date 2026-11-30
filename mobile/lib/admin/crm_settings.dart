@@ -115,6 +115,7 @@ class _SettingsState extends State<_Settings> {
         );
     Widget status(bool on) => on ? const Pill('connected', _green) : const Pill('not connected', _amber);
     return _page(widget.reload, [
+      _SetupGuide(_l(widget.d['guide'])),
       Text('Connect accounts', style: t.titleMedium),
       const SizedBox(height: 8),
       Section(title: 'WhatsApp', trailing: status(_wa['configured'] == true), children: [
@@ -286,4 +287,108 @@ String _waConnectedText(dynamic r) {
     'already' => '$wa$tpl',
     _ => '$wa$tpl Instagram & Facebook were not connected automatically: ${_s(s['reason'])} Add your Page below.',
   };
+}
+
+/// Step-by-step Meta setup (same list as the website). Steps the CRM can check get a live tick.
+class _SetupGuide extends StatelessWidget {
+  final List steps;
+  const _SetupGuide(this.steps);
+
+  @override
+  Widget build(BuildContext context) {
+    if (steps.isEmpty) return const SizedBox();
+    final t = Theme.of(context).textTheme;
+    final checkable = steps.where((s) => s['done'] is bool).toList();
+    final done = checkable.where((s) => s['done'] == true).length;
+    final firstOpen = steps.indexWhere((s) => s['done'] == false);
+    return Section(
+      title: 'Setup guide',
+      trailing: Pill('$done of ${checkable.length} done', _green),
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+              'Follow the steps in order to connect WhatsApp, Instagram and Facebook. Each step has Meta links, and the yellow box lists common problems with the fix.',
+              style: t.bodySmall),
+        ),
+        for (var i = 0; i < steps.length; i++) _step(context, i, _m(steps[i]), i == firstOpen),
+      ],
+    );
+  }
+
+  Widget _step(BuildContext context, int i, Map s, bool open) {
+    final t = Theme.of(context).textTheme;
+    final problems = _l(s['problems']);
+    return ExpansionTile(
+      initiallyExpanded: open,
+      tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      leading: s['done'] == true
+          ? const Icon(Icons.check_circle, color: _green)
+          : CircleAvatar(radius: 12, child: Text('${i + 1}', style: const TextStyle(fontSize: 12))),
+      title: Text(_s(s['title']), style: t.titleSmall),
+      subtitle: Text(
+          [if (_s(s['optional']).isNotEmpty) _s(s['optional']), _s(s['why'])].join('\n'),
+          style: t.bodySmall),
+      children: [
+        for (final (n, line) in _l(s['steps']).indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text('${n + 1}. $line', style: t.bodyMedium),
+          ),
+        for (final c in _l(s['copy']))
+          Card(
+            margin: const EdgeInsets.only(bottom: 6),
+            child: ListTile(
+              dense: true,
+              title: Text(_s(c['label'])),
+              subtitle: SelectableText(_show(c['value']), style: const TextStyle(fontSize: 12)),
+              trailing: IconButton(
+                tooltip: 'Copy',
+                icon: const Icon(Icons.copy),
+                onPressed: _s(c['value']).isEmpty
+                    ? null
+                    : () async {
+                        await Clipboard.setData(ClipboardData(text: _s(c['value'])));
+                        if (context.mounted) toast(context, '${_s(c['label'])} copied ✓');
+                      },
+              ),
+            ),
+          ),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final l in _l(s['links']))
+            ActionChip(
+              avatar: const Icon(Icons.open_in_new, size: 16),
+              label: Text(_s(l['label'])),
+              onPressed: () => openUrl(context, _s(l['url'])),
+            ),
+        ]),
+        if (problems.isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+                color: _amber.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [
+                Icon(Icons.warning_amber_rounded, size: 16, color: _amber),
+                SizedBox(width: 6),
+                Text('If something goes wrong', style: TextStyle(fontWeight: FontWeight.w700, color: _amber)),
+              ]),
+              for (final p in problems)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text.rich(TextSpan(children: [
+                    TextSpan(text: '${_s(p['problem'])}: ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    TextSpan(text: _s(p['fix'])),
+                  ]), style: t.bodySmall),
+                ),
+            ]),
+          ),
+      ],
+    );
+  }
 }

@@ -31,6 +31,9 @@ export const maskWebhookUrl = (url: string) => url.replace(/([?&]token=)[^&#]*/g
 export function appBaseUrl(): string {
   const direct = env("APP_URL") || env("NEXT_PUBLIC_APP_URL") || env("NEXT_PUBLIC_SITE_URL");
   if (direct) return direct.replace(/\/+$/, "");
+  // Render sets this automatically, so the webhook URL is right even when APP_URL was forgotten.
+  const render = env("RENDER_EXTERNAL_URL");
+  if (render) return render.replace(/\/+$/, "");
   const vercel = env("VERCEL_URL");
   if (vercel) return `https://${vercel.replace(/\/+$/, "")}`;
   return "";
