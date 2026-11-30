@@ -23,7 +23,7 @@ export function Overview({ data, onTab }: { data: CrmData; onTab: (t: Tab) => vo
   const wallet = obj(data.wallet);
   const metaSpend = data.meta.insight?.spend;
   const kpis = [
-    { label: "WhatsApp", value: ready?.status ?? data.sessions[0]?.status ?? "not connected", sub: ready?.phone ? `+${ready.phone}` : settingsLine(data), icon: MessageCircle },
+    { label: "WhatsApp", value: ready?.status ?? data.sessions[0]?.status ?? "not connected", sub: ready?.phone ? `+${String(ready.phone).replace(/^\+/, "")}` : settingsLine(data), icon: MessageCircle },
     { label: "Leads (Hot / Warm / Cold)", value: `${hotCount} / ${warmCount} / ${coldCount}`, sub: `${data.customers.length} total customers`, icon: Users },
     { label: "Messages sent · 30d", value: sent30, sub: `${queued} queued · ${failed} failed`, icon: Send },
     { label: "Social accounts", value: data.accounts.length + data.settings.social.accounts.length, sub: `${data.rules.length} auto-reply rules`, icon: Camera },
@@ -60,7 +60,7 @@ export function Overview({ data, onTab }: { data: CrmData; onTab: (t: Tab) => vo
               {data.sessions.map((s) => (
                 <li key={s.id} className="flex items-center gap-3 py-2 text-sm">
                   <span className={`size-2.5 rounded-full ${s.status === "ready" ? "bg-emerald-500" : "bg-amber-500"}`} />
-                  <span className="min-w-0 flex-1"><b className="block truncate">{s.name ?? s.id}</b><span className="text-xs text-zinc-500">{s.phone ? `+${s.phone}` : s.engineType ?? "WhatsApp"}</span></span>
+                  <span className="min-w-0 flex-1"><b className="block truncate">{s.name ?? s.id}</b><span className="text-xs text-zinc-500">{s.phone ? `+${String(s.phone).replace(/^\+/, "")}` : s.engineType ?? "WhatsApp"}</span></span>
                   <span className="badge bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{s.status ?? "unknown"}</span>
                 </li>
               ))}

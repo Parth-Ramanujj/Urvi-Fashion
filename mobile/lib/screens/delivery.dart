@@ -13,7 +13,7 @@ class DeliveryScreen extends StatefulWidget {
 
 class _DeliveryScreenState extends State<DeliveryScreen> {
   late Future<dynamic> _f = Api.get('deliveries');
-  void _reload() => setState(() => _f = Api.get('deliveries'));
+  void _reload() => setState(() { _f = Api.get('deliveries'); });
 
   Future<void> _act(Future<dynamic> Function() call, String done) async {
     try {

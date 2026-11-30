@@ -263,7 +263,10 @@ class AppState extends ChangeNotifier {
         selectedColor: scheme.onSurface,
         secondaryLabelStyle:
             TextStyle(color: scheme.surface, fontWeight: FontWeight.w600),
-        labelStyle: text.labelLarge,
+        // Selected chips are filled with onSurface, so their label must flip to surface to stay readable.
+        labelStyle: text.labelLarge?.copyWith(
+            color: WidgetStateColor.resolveWith((s) =>
+                s.contains(WidgetState.selected) ? scheme.surface : scheme.onSurface)),
         showCheckmark: false,
         backgroundColor: scheme.surface,
       ),

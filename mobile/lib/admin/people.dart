@@ -19,7 +19,7 @@ class _AdminCustomersState extends State<AdminCustomers> {
   String q = '', role = '';
   late Future<dynamic> _f = _load();
   Future<dynamic> _load() => Api.get('admin/customers', {'q': q, 'role': role});
-  void _reload() => setState(() => _f = _load());
+  void _reload() => setState(() { _f = _load(); });
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +116,7 @@ class AdminCustomer extends StatefulWidget {
 class _AdminCustomerState extends State<AdminCustomer> {
   late Future<dynamic> _f = Api.get('admin/customer', {'id': widget.id});
   void _reload() =>
-      setState(() => _f = Api.get('admin/customer', {'id': widget.id}));
+      setState(() { _f = Api.get('admin/customer', {'id': widget.id}); });
 
   Future<void> _coins() async {
     final amt = await askText(context, 'Add or remove coins',
@@ -505,7 +505,7 @@ class _AdminSupportState extends State<AdminSupport> {
   String status = 'open';
   late Future<dynamic> _f = _load();
   Future<dynamic> _load() => Api.get('admin/tickets', {'status': status});
-  void _reload() => setState(() => _f = _load());
+  void _reload() => setState(() { _f = _load(); });
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -691,7 +691,7 @@ class AdminRiders extends StatefulWidget {
 
 class _AdminRidersState extends State<AdminRiders> {
   late Future<dynamic> _f = Api.get('admin/riders');
-  void _reload() => setState(() => _f = Api.get('admin/riders'));
+  void _reload() => setState(() { _f = Api.get('admin/riders'); });
 
   Future<void> _add() async {
     final f = {
@@ -799,7 +799,7 @@ class _AdminDeliveryState extends State<AdminDelivery> {
   late Future<dynamic> _f = Api.get('admin/delivery');
   Map? s; // editable copy of the settings; null until first load
   Object? _src; // the response [s] was copied from
-  void _reload() => setState(() => _f = Api.get('admin/delivery'));
+  void _reload() => setState(() { _f = Api.get('admin/delivery'); });
 
   int _n(String v) => int.tryParse(v.trim()) ?? 0;
 

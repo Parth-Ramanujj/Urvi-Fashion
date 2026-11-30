@@ -350,10 +350,10 @@ class _ShopScreenState extends State<ShopScreen> {
       ),
       body: Stack(children: [
         RefreshIndicator(
-          onRefresh: () async => setState(() => _future = _load()),
+          onRefresh: () async => setState(() { _future = _load(); }),
           child: Loader(
             future: _future,
-            onRetry: () => setState(() => _future = _load()),
+            onRetry: () => setState(() { _future = _load(); }),
             skeleton: const SkeletonGrid(),
             builder: (data) {
               _facets = data['facets'];

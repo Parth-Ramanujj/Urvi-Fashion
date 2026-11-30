@@ -42,7 +42,7 @@ class AdminDatabase extends StatefulWidget {
 
 class _AdminDatabaseState extends State<AdminDatabase> {
   late Future<dynamic> _f = Api.get('admin/database');
-  void _reload() => setState(() => _f = Api.get('admin/database'));
+  void _reload() => setState(() { _f = Api.get('admin/database'); });
 
   @override
   Widget build(BuildContext context) => Scaffold(

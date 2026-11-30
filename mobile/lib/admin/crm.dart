@@ -27,7 +27,7 @@ class AdminCrm extends StatefulWidget {
 
 class _AdminCrmState extends State<AdminCrm> {
   late Future<dynamic> _f = Api.get('admin/crm');
-  void _reload() => setState(() => _f = Api.get('admin/crm'));
+  void _reload() => setState(() { _f = Api.get('admin/crm'); });
 
   static const _tabs = [
     (Icons.dashboard_outlined, 'Overview'),
@@ -300,7 +300,7 @@ class _Overview extends StatelessWidget {
       _kpiGrid([
         Kpi(Icons.chat_outlined, 'WhatsApp',
             _s(ready?['status'] ?? (sessions.isEmpty ? 'not connected' : sessions.first['status'])),
-            sub: ready?['phone'] != null ? '+${ready!['phone']}' : settingsLine),
+            sub: ready?['phone'] != null ? '+${'${ready!['phone']}'.replaceFirst('+', '')}' : settingsLine),
         Kpi(Icons.people_outline, 'Leads (Hot / Warm / Cold)',
             '${lead('hot')} / ${lead('warm')} / ${lead('cold')}',
             sub: '${customers.length} total customers'),
@@ -351,7 +351,7 @@ class _Overview extends StatelessWidget {
                 size: 12, color: s['status'] == 'ready' ? _green : _amber),
             title: Text(_s(s['name'] ?? s['id'])),
             subtitle: Text(s['phone'] != null
-                ? '+${s['phone']}'
+                ? '+${'${s['phone']}'.replaceFirst('+', '')}'
                 : _s(s['engineType'] ?? 'WhatsApp')),
             trailing: Pill(_s(s['status'] ?? 'unknown'), _grey),
           ),

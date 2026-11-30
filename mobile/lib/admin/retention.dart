@@ -111,7 +111,7 @@ Widget textField(Map m, String k, String label, {String? hint}) => Padding(
 
 class _AdminRetentionState extends State<AdminRetention> {
   late Future<dynamic> _f = Api.get('admin/retention');
-  void _reload() => setState(() => _f = Api.get('admin/retention'));
+  void _reload() => setState(() { _f = Api.get('admin/retention'); });
   final _sel = <String>{};
   String _code = '';
 

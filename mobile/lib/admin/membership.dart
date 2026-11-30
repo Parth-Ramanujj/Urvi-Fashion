@@ -15,7 +15,7 @@ class AdminMembership extends StatefulWidget {
 
 class _AdminMembershipState extends State<AdminMembership> {
   late Future<dynamic> _f = Api.get('admin/membership');
-  void _reload() => setState(() => _f = Api.get('admin/membership'));
+  void _reload() => setState(() { _f = Api.get('admin/membership'); });
 
   @override
   Widget build(BuildContext context) => Scaffold(

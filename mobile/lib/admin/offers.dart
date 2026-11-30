@@ -14,7 +14,7 @@ class AdminOffers extends StatefulWidget {
 
 class _AdminOffersState extends State<AdminOffers> {
   late Future<dynamic> _f = Api.get('admin/offers');
-  void _reload() => setState(() => _f = Api.get('admin/offers'));
+  void _reload() => setState(() { _f = Api.get('admin/offers'); });
 
   Future<void> _newCoupon() async {
     String type = 'percent';

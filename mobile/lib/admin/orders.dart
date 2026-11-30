@@ -28,7 +28,7 @@ class _AdminOrdersState extends State<AdminOrders> {
   String q = '';
   late Future<dynamic> _f = _load();
   Future<dynamic> _load() => Api.get('admin/orders', {'status': tab, 'q': q});
-  void _reload() => setState(() => _f = _load());
+  void _reload() => setState(() { _f = _load(); });
 
   @override
   Widget build(BuildContext context) {

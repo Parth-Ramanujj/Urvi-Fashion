@@ -709,7 +709,7 @@ class OrdersScreen extends StatefulWidget {
 
 class _OrdersScreenState extends State<OrdersScreen> {
   Future<dynamic> _f = Api.get('orders');
-  void _reload() => setState(() => _f = Api.get('orders'));
+  void _reload() => setState(() { _f = Api.get('orders'); });
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -813,7 +813,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late Future<dynamic> _f = _load();
   Future<dynamic> _load() async =>
       (await Api.get('orders') as List).firstWhere((o) => o['id'] == widget.id);
-  void _reload() => setState(() => _f = _load());
+  void _reload() => setState(() { _f = _load(); });
 
   /// Cancel / return / exchange sheet: reason (+ new size for exchange), same options as the website.
   Future<void> _request(dynamic o, String kind) async {
@@ -1252,7 +1252,7 @@ class AddressesScreen extends StatefulWidget {
 
 class _AddressesScreenState extends State<AddressesScreen> {
   Future<dynamic> _f = Api.get('me');
-  void _reload() => setState(() => _f = Api.get('me'));
+  void _reload() => setState(() { _f = Api.get('me'); });
 
   @override
   Widget build(BuildContext context) => Scaffold(

@@ -49,7 +49,7 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
   late Future<dynamic> _f = _load();
   Future<dynamic> _load() => Api.get('admin/analytics',
       {'range': range, 'group': group, 'q': q, 'user': user});
-  void _reload() => setState(() => _f = _load());
+  void _reload() => setState(() { _f = _load(); });
 
   void _pickUser(String key, String name) {
     final same = user == key;

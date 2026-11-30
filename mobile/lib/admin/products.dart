@@ -21,7 +21,7 @@ class _AdminProductsState extends State<AdminProducts> {
   late Future<dynamic> _f = _load();
   Future<dynamic> _load() => Api.get(
       'admin/products', {'q': q, 'category': category, 'status': status});
-  void _reload() => setState(() => _f = _load());
+  void _reload() => setState(() { _f = _load(); });
 
   Future<void> _open(String id) async {
     await push(context, AdminProductEditor(id: id));

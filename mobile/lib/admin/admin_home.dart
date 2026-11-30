@@ -24,7 +24,7 @@ class AdminHome extends StatefulWidget {
 
 class _AdminHomeState extends State<AdminHome> {
   late Future<dynamic> _f = Api.get('admin/dashboard');
-  void _reload() => setState(() => _f = Api.get('admin/dashboard'));
+  void _reload() => setState(() { _f = Api.get('admin/dashboard'); });
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +39,7 @@ class _AdminHomeState extends State<AdminHome> {
       (Icons.workspace_premium_outlined, 'Membership', const AdminMembership()),
       (Icons.insights_outlined, 'Analytics', const AdminAnalytics()),
       (Icons.storage_outlined, 'Database', const AdminDatabase()),
-      (Icons.forum_outlined, 'CRM & WhatsApp', const AdminCrm()),
+      (Icons.forum_outlined, 'CRM', const AdminCrm()),
       (Icons.support_agent, 'Support', const AdminSupport()),
       (Icons.delivery_dining_outlined, 'Riders', const AdminRiders()),
       (Icons.palette_outlined, 'Branding', const AdminBranding()),

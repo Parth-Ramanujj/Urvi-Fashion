@@ -294,7 +294,7 @@ class RewardsScreen extends StatefulWidget {
 
 class _RewardsScreenState extends State<RewardsScreen> {
   late Future<dynamic> _f = Api.get('rewards');
-  void _reload() => setState(() => _f = Api.get('rewards'));
+  void _reload() => setState(() { _f = Api.get('rewards'); });
 
   @override
   Widget build(BuildContext context) {
@@ -542,7 +542,7 @@ class MembershipScreen extends StatefulWidget {
 
 class _MembershipScreenState extends State<MembershipScreen> {
   late Future<dynamic> _f = Api.get('membership');
-  void _reload() => setState(() => _f = Api.get('membership'));
+  void _reload() => setState(() { _f = Api.get('membership'); });
 
   Future<void> _buy(dynamic plan, bool renew) async {
     if (app.user == null) {
@@ -734,7 +734,7 @@ class SupportScreen extends StatefulWidget {
 
 class _SupportScreenState extends State<SupportScreen> {
   late Future<dynamic> _f = Api.get('tickets');
-  void _reload() => setState(() => _f = Api.get('tickets'));
+  void _reload() => setState(() { _f = Api.get('tickets'); });
   static const _faq = [
     [
       'How do I return an item?',
@@ -995,7 +995,7 @@ class _TrackScreenState extends State<TrackScreen> {
               textInputAction: TextInputAction.search,
               textCapitalization: TextCapitalization.characters,
               onSubmitted: (_) =>
-                  setState(() => _f = Api.get('track', {'q': q.text.trim()})),
+                  setState(() { _f = Api.get('track', {'q': q.text.trim()}); }),
               decoration: const InputDecoration(
                   hintText: 'Order ref or TRK-XXXXXX',
                   prefixIcon: Icon(Icons.search)),
@@ -1004,7 +1004,7 @@ class _TrackScreenState extends State<TrackScreen> {
           const SizedBox(width: 8),
           FilledButton(
               onPressed: () =>
-                  setState(() => _f = Api.get('track', {'q': q.text.trim()})),
+                  setState(() { _f = Api.get('track', {'q': q.text.trim()}); }),
               child: const Text('Track')),
         ]),
         const SizedBox(height: 16),
@@ -1113,7 +1113,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         appBar: AppBar(title: const Text('Notifications')),
         body: Loader(
           future: _f,
-          onRetry: () => setState(() => _f = Api.post('myNotifications')),
+          onRetry: () => setState(() { _f = Api.post('myNotifications'); }),
           builder: (list) => (list as List).isEmpty
               ? const Center(child: Text("You're all caught up"))
               : ListView.separated(

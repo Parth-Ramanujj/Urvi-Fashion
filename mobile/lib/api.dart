@@ -118,7 +118,10 @@ class Api {
     final body = jsonEncode({'args': args});
     final key = '$fn|$body';
     return _inFlight[key] ??=
-        _send(fn, body).whenComplete(() => _inFlight.remove(key));
+        // Block body: `remove` returns this same future, and whenComplete would wait on it forever.
+        _send(fn, body).whenComplete(() {
+      _inFlight.remove(key);
+    });
   }
 
   static Future<dynamic> _send(String fn, String body) async {

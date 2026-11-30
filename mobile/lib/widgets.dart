@@ -178,12 +178,16 @@ class ProductCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis),
         const SizedBox(height: 4),
         Row(children: [
+          // One line, shrunk if needed: home rails have a fixed height, so a wrapped second line overflows.
           Expanded(
-              child: PriceRow(
-                  price: card['price'],
-                  mrp: card['mrp'],
-                  off: card['off'],
-                  size: 14)),
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: PriceRow(
+                      price: card['price'],
+                      mrp: card['mrp'],
+                      off: card['off'],
+                      size: 14))),
           if (rated) ...[
             const Icon(Icons.star_rounded, size: 14, color: Color(0xFFF59E0B)),
             Text('${card['rating']}', style: t.labelSmall),
