@@ -6,7 +6,7 @@ import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, maxRedeemable, migrate, tierO
 import { deliveryFor } from "../lib/delivery.ts";
 import { brandCss, isCoord, isGa4, isPin, palette, verificationCodeOf } from "../lib/brand.ts";
 import { hashPassword, verifyPassword } from "../lib/crypto.ts";
-import { buildBlankSeed, buildSeed } from "../lib/seed.ts";
+import { applyAdminReset, buildBlankSeed, buildSeed } from "../lib/seed.ts";
 import { diff, fromSnapshot, snapshotOf, toRows, writePlan } from "../lib/store-diff.ts";
 import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "../lib/local-terms.ts";
 import { DEFAULT_AUTO_REPLY_RULES, ensureIntegrations, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, whatsappChatId } from "../lib/automation-core.ts";
@@ -61,6 +61,19 @@ assert.throws(() => buildBlankSeed({}), /ADMIN_EMAIL/);
 assert.throws(() => buildBlankSeed({ ADMIN_EMAIL: "o@shop.in", ADMIN_PASSWORD: "short" }), /ADMIN_PASSWORD/);
 const blank = buildBlankSeed({ ADMIN_EMAIL: "Owner@Shop.in", ADMIN_PASSWORD: "Secret123", STORE_NAME: "Kapda Ghar" });
 assert.deepEqual([blank.users.length, blank.users[0].email, blank.products.length, blank.orders.length, blank.brand!.name, blank.brand!.orderPrefix, blank.brand!.showDemoLogins], [1, "owner@shop.in", 0, 0, "Kapda Ghar", "KAP", false]);
+// Admin recovery: ADMIN_RESET_PASSWORD sets the owner's password once per value, signs old sessions out, ignores weak values.
+{
+  const s = structuredClone(blank), owner = s.users[0];
+  assert.equal(applyAdminReset(s, {}), null);
+  assert.match(applyAdminReset(s, { ADMIN_RESET_PASSWORD: "short" })!, /ignored/);
+  assert.match(applyAdminReset(s, { ADMIN_RESET_PASSWORD: "NewPass123" })!, /reset for owner@shop.in/);
+  assert.ok(verifyPassword("NewPass123", owner.passwordHash) && !verifyPassword("Secret123", owner.passwordHash));
+  assert.equal(owner.tokenVersion, 1);
+  owner.passwordHash = hashPassword("Changed123"); // later change in the app must survive a restart with the same env
+  assert.equal(applyAdminReset(s, { ADMIN_RESET_PASSWORD: "NewPass123" }), null);
+  assert.ok(verifyPassword("Changed123", owner.passwordHash));
+  assert.match(applyAdminReset(s, { ADMIN_RESET_PASSWORD: "Other1234", ADMIN_EMAIL: "x@y.in" })!, /no admin/);
+}
 // Two server instances must build the same demo store (same user/order ids, referral codes) but never share the signing secret.
 const a = buildSeed(), b = buildSeed();
 assert.deepEqual(a.users.map((u) => [u.id, u.email, u.referralCode]), b.users.map((u) => [u.id, u.email, u.referralCode]));

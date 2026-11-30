@@ -41,6 +41,7 @@ export async function GET(req: Request) {
       }
     }
     u.googleId = info.sub;
+    u.lastActiveAt = Date.now();
     return u.id;
   });
   if (!result) return Response.redirect(`${base}/login?error=blocked`);

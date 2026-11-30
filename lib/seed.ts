@@ -1,4 +1,4 @@
-import { hashPassword, newId as randomId } from "./crypto.ts";
+import { hashPassword, hmac, newId as randomId } from "./crypto.ts";
 
 // Seed IDs are deterministic so every server instance (e.g. several Vercel functions, each with its own /tmp)
 // builds the identical store: a login or link made on one instance resolves on the others.
@@ -202,6 +202,28 @@ export function buildSeed(): DB {
     campaigns: [], otps: [], secret: randomId(32),
     tickets: [{ id: newId(), userId: demo.id, subject: "Exchange size for my hoodie", orderRef: orders[0].ref, status: "open", messages: [{ from: "customer", body: "Hi, can I exchange my hoodie for a size L?", at: now - 2 * 3_600_000 }], createdAt: now - 2 * 3_600_000 }],
   };
+}
+
+/**
+ * Owner recovery for a forgotten admin password: ADMIN_RESET_PASSWORD (with ADMIN_EMAIL when there are several admins)
+ * becomes that admin's password at server start. Each value is applied once, so later in-app password changes stick;
+ * old sessions are signed out. Returns a log line, or null when there is nothing to do.
+ */
+export function applyAdminReset(d: DB, env: Record<string, string | undefined> = process.env): string | null {
+  const pw = env.ADMIN_RESET_PASSWORD ?? "";
+  if (!pw) return null;
+  if (pw.length < 8 || !/\d/.test(pw) || !/[a-z]/i.test(pw)) return "ADMIN_RESET_PASSWORD ignored: needs 8+ characters with letters and numbers";
+  const mark = hmac(d.secret, `admin-reset:${pw}`);
+  if (d.adminResetMark === mark) return null;
+  const email = (env.ADMIN_EMAIL ?? "").trim().toLowerCase();
+  const admins = d.users.filter((u) => u.role === "admin");
+  const u = email ? admins.find((x) => x.email === email) : admins.length === 1 ? admins[0] : undefined;
+  if (!u) return email ? `ADMIN_RESET_PASSWORD ignored: no admin with email ${email}` : "ADMIN_RESET_PASSWORD ignored: several admins, set ADMIN_EMAIL to pick one";
+  u.passwordHash = hashPassword(pw);
+  u.tokenVersion = (u.tokenVersion ?? 0) + 1;
+  u.blocked = false;
+  d.adminResetMark = mark;
+  return `Admin password reset for ${u.email}. You can now remove ADMIN_RESET_PASSWORD.`;
 }
 
 /**

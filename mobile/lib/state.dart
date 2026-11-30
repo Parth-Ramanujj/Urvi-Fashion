@@ -114,7 +114,11 @@ class AppState extends ChangeNotifier {
 
   // ---------- Auth ----------
   Future<void> afterLogin() async {
-    await refresh();
+    // Config and bag sync don't depend on each other: run them together instead of one after another.
+    await Future.wait([refresh(), _syncCart()]);
+  }
+
+  Future<void> _syncCart() async {
     if (cart.isNotEmpty) return _saveCart();
     // Empty bag on this phone: bring back the bag saved on the account (website does the same).
     try {

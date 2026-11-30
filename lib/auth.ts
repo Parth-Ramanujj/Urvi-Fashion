@@ -2,7 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { hmac, safeEqual } from "./crypto";
-import { db, mutate } from "./db";
+import { db } from "./db";
 import type { Role, User } from "./types";
 
 const COOKIE = "th_session";
@@ -32,7 +32,7 @@ export async function startSession(userId: string) {
   (await cookies()).set(COOKIE, `${payload}.${hmac(secret(), payload)}`, {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: MAX_AGE,
   });
-  await mutate((d) => { const u = d.users.find((x) => x.id === userId); if (u) u.lastActiveAt = Date.now(); });
+  // No DB write here: every caller already sets lastActiveAt in its own mutate (each write is a slow DB round trip).
 }
 
 export async function endSession() {

@@ -209,6 +209,8 @@ export interface DB {
   analytics?: AnalyticsEvent[];
   integrations?: IntegrationSettings;
   integrationMessages?: IntegrationMessage[];
+  /** HMAC of the last ADMIN_RESET_PASSWORD applied, so each value resets the password only once. */
+  adminResetMark?: string;
 }
 
 /* ---------------- WhatsApp / social CRM ---------------- */

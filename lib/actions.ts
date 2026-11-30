@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { queueAutomation, storeUrl } from "./automation-core";
 import { currentUser, endSession, requireUser, startSession } from "./auth";
 import { deliverInBackground, trackMetaPurchaseInBackground } from "./integrations";
+import { randomInt } from "node:crypto";
 import { hashPassword, hmac, newId, orderRef, safeEqual, verifyPassword } from "./crypto";
 import { activePlan, creditCoins, grantBirthday, maxRedeemable, newReferralCode } from "./retention-core";
 import { db, mutate } from "./db";
@@ -88,7 +89,7 @@ export async function login(input: { email: string; password: string }) {
     const u = db().users.find((x) => x.email === email);
     if (!u || !verifyPassword(String(input.password ?? ""), u.passwordHash)) {
       recordFailedLogin(email);
-      await mutate((d) => recordActivity(d, { kind: "login_failed", userId: u?.id, userName: u?.name ?? email, meta: email }));
+      void mutate((d) => recordActivity(d, { kind: "login_failed", userId: u?.id, userName: u?.name ?? email, meta: email })).catch((e) => console.error("[login] activity log failed", e));
       fail("Incorrect email or password");
     }
     if (u!.blocked) fail("This account has been suspended. Contact support.");
@@ -116,7 +117,7 @@ export async function sendOtp(phoneRaw: string) {
     if (!validPhone(phone)) fail("Enter a valid 10-digit mobile number");
     const prev = db().otps.find((o) => o.phone === phone);
     if (prev && Date.now() - prev.sentAt < 30_000) fail("Please wait 30 seconds before requesting another code");
-    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const code = String(randomInt(100000, 1000000)); // crypto RNG: Math.random is predictable for login codes
     await mutate((d) => {
       d.otps = d.otps.filter((o) => o.phone !== phone && o.expiresAt > Date.now());
       d.otps.push({ phone, hash: hmac(d.secret, `${phone}:${code}`), expiresAt: Date.now() + 5 * 60_000, attempts: 0, sentAt: Date.now() });
