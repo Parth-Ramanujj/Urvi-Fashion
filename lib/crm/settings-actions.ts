@@ -6,7 +6,7 @@ import { DEFAULT_AUTOMATION_DEFS, ensureIntegrations, mergeIntegrationDefaults }
 import { db, mutate } from "@/lib/db";
 import { runIntegrationCron } from "@/lib/integrations";
 import { integrationView, rawIntegrations } from "@/lib/integration-settings";
-import { listTemplates, testSocial, testWhatsApp } from "@/lib/meta-messaging";
+import { listTemplates, metaErrorText, pagesForToken, testSocial, testWhatsApp } from "@/lib/meta-messaging";
 import { fail, run, str } from "@/lib/server-utils";
 import type { Automation, AutomationKey, IntegrationSettings, WhatsAppAutoReplyRule } from "@/lib/types";
 import { bool, cleanRules, external, int } from "./shared";
@@ -164,9 +164,35 @@ export async function connectWhatsApp(input: { phoneNumberId: string; businessAc
       s.updatedAt = Date.now();
     });
     const templates = await listTemplates(true).catch(() => []);
+    // Same token often manages the Facebook Page (and its Instagram) too: connect them without a second form.
+    const social = mergeIntegrationDefaults(db().integrations).social.pageToken ? { status: "already" as const } : await autoConnectSocial(accessToken);
     revalidatePath("/admin/crm");
-    return { ...info, templates: templates.length };
+    return { ...info, templates: templates.length, social };
   });
+}
+
+type AutoSocial =
+  | { status: "already" }
+  | { status: "connected"; pageName: string; igUsername: string; pages: number }
+  | { status: "none"; reason: string };
+
+/** Find a Page this token manages and connect it. Never fails the caller: returns why it could not. */
+async function autoConnectSocial(token: string, wantedPageId?: string): Promise<AutoSocial> {
+  try {
+    const pages = await pagesForToken(token);
+    // Prefer the requested Page, then one that has Instagram linked.
+    const page = pages.find((p) => p.id === wantedPageId) ?? (wantedPageId ? undefined : pages.find((p) => p.instagram_business_account) ?? pages[0]);
+    if (!page?.access_token) return { status: "none", reason: wantedPageId ? "This token cannot manage that Page." : "This token has no Facebook Page." };
+    const info = await testSocial({ pageId: page.id, pageToken: page.access_token });
+    await mutate((d) => {
+      const s = ensureIntegrations(d);
+      s.social = { ...s.social, pageId: page.id, pageToken: page.access_token!, pageName: info.pageName, igUserId: info.igUserId || undefined, igUsername: info.igUsername || undefined, checkedAt: Date.now() };
+      s.updatedAt = Date.now();
+    });
+    return { status: "connected", pageName: info.pageName, igUsername: info.igUsername, pages: pages.length };
+  } catch (e) {
+    return { status: "none", reason: metaErrorText(e) };
+  }
 }
 
 /** Save & test the admin's own Facebook Page (and the Instagram business account linked to it). */
@@ -176,7 +202,15 @@ export async function connectSocial(input: { pageId: string; pageToken?: string 
     const stored = mergeIntegrationDefaults(db().integrations).social;
     const pageId = metaId(input.pageId, "Facebook Page ID");
     const pageToken = str(input.pageToken, 1000) || stored.pageToken;
-    if (!pageToken) fail("Paste the Page access token");
+    if (!pageToken) {
+      // No Page token typed: try the WhatsApp token, which can hold the Page as well.
+      const waToken = mergeIntegrationDefaults(db().integrations).whatsapp.accessToken;
+      if (!waToken) fail("Paste the Page access token");
+      const auto = await autoConnectSocial(waToken, pageId);
+      if (auto.status !== "connected") fail(`Paste the Page access token. (${auto.status === "none" ? auto.reason : ""})`);
+      revalidatePath("/admin/crm");
+      return { pageName: auto.pageName, igUserId: "", igUsername: auto.igUsername };
+    }
     const info = await external(() => testSocial({ pageId, pageToken }));
     await mutate((d) => {
       const s = ensureIntegrations(d);

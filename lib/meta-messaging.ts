@@ -26,13 +26,26 @@ export const transientMetaError = (e: unknown) =>
 
 /** Plain words for the errors a shop owner actually hits. */
 export function metaErrorText(e: unknown): string {
-  if (!(e instanceof MetaError)) return e instanceof Error ? e.message : "Meta request failed";
-  if (e.code === 131047 || (e.code === 131026 && /window|re-engage/i.test(e.message))) {
-    return "Customer has not messaged you in 24 hours. Choose an approved WhatsApp template for this message.";
+  if (!(e instanceof MetaError)) return e instanceof Error ? e.message : "Something went wrong with Meta. Please try again.";
+  const m = e.message;
+  if (e.code === 131047 || (e.code === 131026 && /window|re-engage/i.test(m))) {
+    return "This customer hasn't messaged you in 24 hours. Choose an approved WhatsApp template to message them.";
   }
-  if (e.code === 190) return "Access token expired or invalid. Paste a new token and press Save & test.";
-  if (e.code === 10 || e.code === 200) return `Permission missing on the token: ${e.message}`;
-  return e.message;
+  if (e.code === 0 && /reach/i.test(m)) return "Could not reach Meta. Check the internet connection and try again.";
+  if (e.code === 190) return "This access token has expired or is wrong. Create a new token in Meta and press Save & test again.";
+  if (e.code === 10 || e.code === 200 || (e.code >= 200 && e.code < 300) || e.code === 3) {
+    return "This token doesn't have the needed permission. In Meta Business settings, give it whatsapp_business_messaging, whatsapp_business_management, pages_messaging, pages_manage_metadata and instagram_manage_messages.";
+  }
+  if (e.code === 100 && /does not exist|unsupported get|cannot be loaded|missing permissions/i.test(m)) {
+    return "Meta could not find this ID, or the token can't open it. Check the ID and that the token belongs to the same business.";
+  }
+  if (e.code === 4 || e.code === 17 || e.code === 32 || e.code === 613 || e.code === 80007 || e.code === 130429) {
+    return "Meta says too many requests right now. Wait a few minutes and try again.";
+  }
+  if (e.code === 131030) return "This number is not in your test recipients list. Add it in Meta → WhatsApp → API Setup, or use a live number.";
+  if (e.code === 131031 || e.code === 368) return "Meta has restricted this account. Open Meta Business Suite to see why.";
+  if (e.code === 133010) return "This WhatsApp number isn't registered on the Cloud API yet. Finish number setup in Meta → WhatsApp Manager.";
+  return m;
 }
 
 /* ---------------- WhatsApp Cloud API ---------------- */
@@ -108,6 +121,18 @@ export async function testSocial(s: { pageId: string; pageToken: string } = page
   // Without this subscription Meta never sends Page / Instagram messages and comments to the webhook.
   await graph(`${s.pageId}/subscribed_apps`, { token: s.pageToken, method: "POST", query: { subscribed_fields: "messages,feed" } });
   return { pageName: info.name ?? "", igUserId: info.instagram_business_account?.id ?? "", igUsername: info.instagram_business_account?.username ?? "" };
+}
+
+/**
+ * Facebook Pages (with linked Instagram) that a token can manage, each with its own Page token.
+ * A system-user token that has WhatsApp *and* Page assets returns them here, which lets one token connect everything.
+ */
+export async function pagesForToken(token: string) {
+  const res = await graph<{ data?: { id: string; name?: string; access_token?: string; instagram_business_account?: { id: string; username?: string } }[] }>(
+    "me/accounts",
+    { token, query: { fields: "id,name,access_token,instagram_business_account{id,username}", limit: "50" } },
+  );
+  return (res.data ?? []).filter((p) => p.access_token);
 }
 
 /** DM inside Meta's 24-hour window (Messenger or Instagram, both through the Page). */

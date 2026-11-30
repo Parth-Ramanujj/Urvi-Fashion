@@ -542,9 +542,13 @@ class ErrorView extends StatelessWidget {
       );
 }
 
-void toast(BuildContext context, String msg) =>
-    ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
+/// Replaces any visible toast; longer messages (setup help, errors) stay up long enough to read.
+void toast(BuildContext context, String msg) => ScaffoldMessenger.of(context)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(
+      content: Text(msg),
+      behavior: SnackBarBehavior.floating,
+      duration: Duration(milliseconds: (3000 + msg.length * 40).clamp(3000, 10000))));
 
 const _months = [
   'Jan',

@@ -11,6 +11,18 @@ import { ago } from "./ui-utils";
 const OK = "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300";
 const OFF = "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
 
+type WaResult = Awaited<ReturnType<typeof connectWhatsApp>> extends { ok: true; data: infer D } | { ok: false } ? D : never;
+
+/** One friendly line that also says what happened to Instagram & Facebook. */
+function waConnectedText(r: WaResult) {
+  const wa = `✅ WhatsApp connected: ${r.displayPhone}${r.verifiedName ? ` (${r.verifiedName})` : ""}.`;
+  const tpl = r.templates ? ` ${r.templates} approved template${r.templates === 1 ? "" : "s"} found.` : " No approved templates yet.";
+  const s = r.social;
+  if (s.status === "connected") return `${wa} Facebook Page “${s.pageName}”${s.igUsername ? ` and Instagram @${s.igUsername}` : ""} connected automatically too.${tpl}`;
+  if (s.status === "already") return wa + tpl;
+  return `${wa}${tpl} Instagram & Facebook were not connected automatically: ${s.reason} Add your Page below.`;
+}
+
 export function SettingsPanel({ data }: { data: CrmData }) {
   const { settings } = data;
   const { toast } = useApp();
@@ -45,9 +57,9 @@ export function SettingsPanel({ data }: { data: CrmData }) {
       <section className="space-y-3">
         <div><h2 className="text-lg font-semibold">Connect accounts</h2><p className="text-xs text-zinc-500">Use your own Meta accounts. Tokens stay on the server; the browser only sees a mask.</p></div>
         <div className="grid gap-4 lg:grid-cols-3">
-          <form onSubmit={(e) => { e.preventDefault(); act(() => connectWhatsApp(wa), undefined, (r) => { setWa({ ...wa, accessToken: "" }); toast(`Connected: ${r.displayPhone}${r.verifiedName ? ` (${r.verifiedName})` : ""}`); }); }} className="card space-y-3 p-5">
+          <form onSubmit={(e) => { e.preventDefault(); act(() => connectWhatsApp(wa), undefined, (r) => { setWa({ ...wa, accessToken: "" }); toast(waConnectedText(r)); }); }} className="card space-y-3 p-5">
             <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><MessageCircle className="size-4" />WhatsApp</h3><span className={`badge ${settings.whatsapp.configured ? OK : OFF}`}>{settings.whatsapp.configured ? "connected" : "not connected"}</span></div>
-            <p className="text-xs text-zinc-500">Meta app → WhatsApp → API Setup shows both IDs. Use a System User token from Business settings (temporary tokens expire in 24h).</p>
+            <p className="text-xs text-zinc-500">Meta app → WhatsApp → API Setup shows both IDs. Use a System User token from Business settings (temporary tokens expire in 24h). If the same token also has your Facebook Page, Instagram & Facebook connect automatically.</p>
             {settings.whatsapp.configured && <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Connected · {settings.whatsapp.displayPhone || "—"} · {settings.whatsapp.verifiedName || "—"}</p>}
             <label className="block"><span className="label">Phone number ID</span><input value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} className="input" inputMode="numeric" required /></label>
             <label className="block"><span className="label">WhatsApp Business Account ID</span><input value={wa.businessAccountId} onChange={(e) => setWa({ ...wa, businessAccountId: e.target.value })} className="input" inputMode="numeric" required /></label>
@@ -68,7 +80,7 @@ export function SettingsPanel({ data }: { data: CrmData }) {
               </div>
             )}
             <label className="block"><span className="label">Page ID</span><input value={page.pageId} onChange={(e) => setPage({ ...page, pageId: e.target.value })} className="input" inputMode="numeric" required /></label>
-            <label className="block"><span className="label">Page access token</span><input type="password" value={page.pageToken} onChange={(e) => setPage({ ...page, pageToken: e.target.value })} className="input" placeholder={settings.social.pageTokenMasked ? `${settings.social.pageTokenMasked} · Leave blank to keep current token` : "EAAG…"} autoComplete="off" /></label>
+            <label className="block"><span className="label">Page access token</span><input type="password" value={page.pageToken} onChange={(e) => setPage({ ...page, pageToken: e.target.value })} className="input" placeholder={settings.social.pageTokenMasked ? `${settings.social.pageTokenMasked} · Leave blank to keep current token` : settings.whatsapp.configured ? "Leave blank to use the WhatsApp token" : "EAAG…"} autoComplete="off" /></label>
             <div className="flex flex-wrap gap-2">
               <button disabled={pending} className="btn-brand px-3 py-1.5 text-xs">Save & test</button>
               {settings.social.configured && <button type="button" disabled={pending} onClick={() => disconnect("social")} className="btn-ghost px-3 py-1.5 text-xs text-rose-600">Disconnect</button>}

@@ -96,7 +96,8 @@ export default function Providers({ children, user, lang, currency, theme: initi
   const toast = useCallback((msg: string, kind: "ok" | "err" = "ok") => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, msg, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+    // Longer messages (setup help, errors) stay up long enough to read.
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), Math.min(10_000, 3200 + msg.length * 40));
   }, []);
 
   const setPref = useCallback((k: "lang" | "currency" | "theme", v: string) => {

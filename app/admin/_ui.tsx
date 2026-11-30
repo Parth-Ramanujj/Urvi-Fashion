@@ -81,7 +81,9 @@ export function useAct() {
   const [pending, start] = useTransition();
   const act = <T,>(fn: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>, okMsg?: string, after?: (data: T) => void) =>
     start(async () => {
-      const r = await fn();
+      // Slow calls (Meta checks, campaigns) get a "please wait" so the click never feels ignored.
+      const slow = setTimeout(() => toast("Working on it… please wait"), 900);
+      const r = await fn().finally(() => clearTimeout(slow));
       if (!r.ok) return toast(r.error, "err");
       if (okMsg) toast(okMsg);
       after?.(r.data);

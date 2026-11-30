@@ -118,7 +118,7 @@ class _SettingsState extends State<_Settings> {
       Text('Connect accounts', style: t.titleMedium),
       const SizedBox(height: 8),
       Section(title: 'WhatsApp', trailing: status(_wa['configured'] == true), children: [
-        hint('Meta for Developers → your app → WhatsApp → API Setup.'),
+        hint('Meta for Developers → your app → WhatsApp → API Setup. If the same token also has your Facebook Page, Instagram & Facebook connect automatically.'),
         if (_wa['configured'] == true)
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -147,7 +147,7 @@ class _SettingsState extends State<_Settings> {
                 }
               ],
               widget.reload,
-              (r) => 'Connected: ${_s(r?['displayPhone'])} · ${_s(r?['verifiedName'])}'),
+              _waConnectedText),
           child: const Text('Save & test'),
         ),
         const SizedBox(height: 8),
@@ -173,7 +173,11 @@ class _SettingsState extends State<_Settings> {
           ),
         AdminField(_c['socialPageId']!, 'Page ID', number: true),
         secret('pageToken', pageToken.isEmpty ? 'Page access token' : 'Page access token ($pageToken)',
-            pageToken.isEmpty ? null : 'Leave blank to keep current token'),
+            pageToken.isNotEmpty
+                ? 'Leave blank to keep current token'
+                : _wa['configured'] == true
+                    ? 'Leave blank to use the WhatsApp token'
+                    : null),
         FilledButton(
           onPressed: () => _run(
               context,
@@ -182,7 +186,7 @@ class _SettingsState extends State<_Settings> {
                 {'pageId': _v('socialPageId'), 'pageToken': _v('pageToken')}
               ],
               widget.reload,
-              (r) => 'Connected: ${_s(r?['pageName'])}${_s(r?['igUsername']).isEmpty ? '' : ' · @${r?['igUsername']}'}'),
+              (r) => '✅ Connected: ${_s(r?['pageName'])}${_s(r?['igUsername']).isEmpty ? '' : ' · Instagram @${r?['igUsername']}'}'),
           child: const Text('Save & test'),
         ),
         const SizedBox(height: 8),
@@ -267,4 +271,19 @@ class _SettingsState extends State<_Settings> {
       ]),
     ]);
   }
+}
+
+/// One friendly line that also says what happened to Instagram & Facebook.
+String _waConnectedText(dynamic r) {
+  final m = _m(r), s = _m(m['social']);
+  final name = _s(m['verifiedName']);
+  final wa = '✅ WhatsApp connected: ${_s(m['displayPhone'])}${name.isEmpty ? '' : ' ($name)'}.';
+  final n = m['templates'] is num ? (m['templates'] as num).toInt() : 0;
+  final tpl = n > 0 ? ' $n approved template${n == 1 ? '' : 's'} found.' : ' No approved templates yet.';
+  return switch (s['status']) {
+    'connected' =>
+      '$wa Facebook Page "${_s(s['pageName'])}"${_s(s['igUsername']).isEmpty ? '' : ' and Instagram @${s['igUsername']}'} connected automatically too.$tpl',
+    'already' => '$wa$tpl',
+    _ => '$wa$tpl Instagram & Facebook were not connected automatically: ${_s(s['reason'])} Add your Page below.',
+  };
 }

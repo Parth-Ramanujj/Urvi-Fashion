@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -224,7 +225,12 @@ Future<bool> _run(
     BuildContext context, String fn, List args, VoidCallback reload,
     [Object? msg]) async {
   dynamic r;
+  // Slow calls (Meta checks, campaigns) show "please wait" so a tap never feels ignored.
+  final slow = Timer(const Duration(milliseconds: 900), () {
+    if (context.mounted) toast(context, 'Working on it… please wait');
+  });
   final ok = await act(context, () async => r = await Api.post('admin/$fn', args));
+  slow.cancel();
   if (!ok) return false;
   if (msg != null && context.mounted) {
     toast(context, msg is String Function(dynamic) ? msg(r) : '$msg');
