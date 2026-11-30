@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import { computeTotals, couponDiscount, unitPrice } from "../lib/pricing.ts";
 import { recommendSize } from "../lib/sizes.ts";
-import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, maxRedeemable, migrate, tierOf } from "../lib/retention-core.ts";
+import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, lifetimeSpend, maxRedeemable, migrate, spendByUser, tierOf } from "../lib/retention-core.ts";
 import { deliveryFor } from "../lib/delivery.ts";
 import { brandCss, isCoord, isGa4, isPin, palette, verificationCodeOf } from "../lib/brand.ts";
-import { asciiDigits, hashPassword, verifyPassword } from "../lib/crypto.ts";
+import { asciiDigits, hashPassword, verifyPassword, verifyPasswordAsync } from "../lib/crypto.ts";
 import { applyAdminReset, buildBlankSeed, buildSeed } from "../lib/seed.ts";
 import { diff, fromSnapshot, snapshotOf, toRows, writePlan } from "../lib/store-diff.ts";
 import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "../lib/local-terms.ts";
-import { DEFAULT_AUTO_REPLY_RULES, ensureIntegrations, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, whatsappChatId } from "../lib/automation-core.ts";
+import { DEFAULT_AUTO_REPLY_RULES, ensureIntegrations, mergeIntegrationDefaults, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, whatsappChatId } from "../lib/automation-core.ts";
 
 const lines = [{ price: 500, mrp: 1000, qty: 2 }];
 let t = computeTotals(lines, "standard");
@@ -147,8 +147,8 @@ assert.notEqual(a.secret, b.secret);
 
   const long = queueMessage(d, { channel: "system", body: "x".repeat(5000) });
   assert.equal(long.body.length, 4000);
-  for (let i = 0; i < 2005; i++) queueMessage(d, { channel: "system", body: `m${i}` });
-  assert.equal(d.integrationMessages!.length, 2000); // log is capped
+  for (let i = 0; i < 2005; i++) queueMessage(d, { channel: "system", body: `m${i}`, status: "sent" });
+  assert.equal(d.integrationMessages!.length, 2000); // log is capped (finished entries only)
 }
 // Password hashing & malformed hash safety
 {
@@ -157,6 +157,12 @@ assert.notEqual(a.secret, b.secret);
   assert.equal(verifyPassword("Wrong123", h), false);
   assert.equal(verifyPassword("Secret123", undefined), false);
   assert.equal(verifyPassword("Secret123", "malformed-without-colon"), false);
+  // async variant used on the login path must agree with the sync one, including Indian-script digits
+  assert.equal(await verifyPasswordAsync("Secret123", h), true);
+  assert.equal(await verifyPasswordAsync("Wrong123", h), false);
+  assert.equal(await verifyPasswordAsync("Urvi૧૨૩", hashPassword("Urvi123")), true);
+  assert.equal(await verifyPasswordAsync("Secret123", "abc:def"), false);
+  assert.equal(await verifyPasswordAsync("Secret123", undefined), false);
   assert.equal(verifyPassword("Secret123", "abc:def"), false);
 }
 { // launch cleanup: a seeded store keeps only the admin, the real catalog and no demo coupons/orders/hints
@@ -199,5 +205,26 @@ assert.ok(gujlishTerms("Chaniya Choli").includes("chaniya chori")); // how it's 
 assert.ok(gujlishTerms("Sherwani").includes("seravani"));
 assert.ok(shopSearchTerms("Harij", "હારીજ").includes("કપડાની દુકાન હારીજ"));
 assert.ok(shopSearchTerms("Harij", "હારીજ").includes("kapda ni dukan harij"));
+
+// CRM queue: trimming never drops undelivered messages; automation delay sets sendAfter.
+{
+  const q = { integrationMessages: [], brand: { name: "X" } } as unknown as Parameters<typeof queueMessage>[0];
+  queueMessage(q, { channel: "whatsapp", to: "919999999999", body: "keep me" });
+  for (let i = 0; i < 2005; i++) queueMessage(q, { channel: "whatsapp", direction: "in", body: `in ${i}`, status: "received" });
+  assert.equal(q.integrationMessages!.length, 2000);
+  assert.ok(q.integrationMessages!.some((m) => m.body === "keep me" && m.status === "queued"));
+  const settings = mergeIntegrationDefaults(undefined);
+  const cart = settings.automations.find((a) => a.key === "abandoned_cart")!;
+  cart.enabled = true;
+  q.integrations = settings;
+  const msg = queueAutomation(q, "abandoned_cart", { id: "u1", name: "Asha K", phone: "9876543210" }, { product: "Tee" });
+  assert.equal(msg!.sendAfter, msg!.createdAt + cart.delayMinutes * 60_000);
+}
+
+{ // one-pass spend map must match the per-user scan it replaced in admin lists
+  const d = buildSeed();
+  const m = spendByUser(d);
+  for (const u of d.users) assert.equal(m.get(u.id) ?? 0, lifetimeSpend(d, u.id));
+}
 
 console.log("selfcheck: all passed");

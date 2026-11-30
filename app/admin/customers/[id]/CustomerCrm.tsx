@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { MessageCircle, Save, Send } from "lucide-react";
-import { sendWhatsAppToCustomer, updateCrmProfile } from "@/lib/integration-actions";
+import { sendWhatsAppToCustomer, updateCrmProfile } from "@/lib/crm/whatsapp-actions";
 import type { CrmProfile } from "@/lib/types";
 import { useAct } from "../../_ui";
 

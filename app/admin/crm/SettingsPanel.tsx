@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { Copy, Link2, Send, Trash2, Webhook } from "lucide-react";
 import { useApp } from "@/components/Providers";
-import { registerArthaWebhook, removeArthaWebhook, saveIntegrationSettings, sendWhatsAppTest, testArthaConnection } from "@/lib/integration-actions";
+import { registerArthaWebhook, removeArthaWebhook, saveIntegrationSettings, testArthaConnection } from "@/lib/crm/settings-actions";
+import { sendWhatsAppTest } from "@/lib/crm/whatsapp-actions";
 import { useAct } from "../_ui";
 import type { CrmData } from "./types";
 

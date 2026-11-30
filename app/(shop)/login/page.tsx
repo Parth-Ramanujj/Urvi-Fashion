@@ -12,12 +12,18 @@ const ERRORS: Record<string, string> = {
   blocked: "This account has been suspended. Contact support.",
 };
 
+/** Same-origin path only: parse like the browser will (it strips tabs/newlines, so "/%09/evil.com" means "//evil.com"). */
+function safeNext(raw: string) {
+  if (!raw.startsWith("/") || typeof window === "undefined") return "";
+  try { const u = new URL(raw, window.location.origin); return u.origin === window.location.origin ? u.pathname + u.search + u.hash : ""; } catch { return ""; }
+}
+
 function Login() {
   const sp = useSearchParams();
   const router = useRouter();
   const { toast, brand, features } = useApp();
   const rawNext = sp.get("next") ?? "";
-  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/\\") ? rawNext : "";
+  const next = safeNext(rawNext);
   const [tab, setTab] = useState<"email" | "phone">("email");
   const ref = (sp.get("ref") ?? "").toUpperCase().slice(0, 20);
   const [mode, setMode] = useState<"login" | "register">(sp.get("mode") === "register" || ref ? "register" : "login");

@@ -1,3 +1,4 @@
+import { pageUser } from "@/lib/auth";
 import Link from "next/link";
 import { FileText, Search } from "lucide-react";
 import ProductImage from "@/components/ProductImage";
@@ -14,6 +15,7 @@ const TABS: [string, string, OrderStatus[] | null][] = [
 ];
 
 export default async function Orders({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  await pageUser("/admin/orders", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const { status = "", q = "" } = await searchParams;
   const d = db();
   const users = new Map(d.users.map((u) => [u.id, u]));

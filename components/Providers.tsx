@@ -82,6 +82,7 @@ export default function Providers({ children, user, lang, currency, theme: initi
   const uid = user?.role === "customer" ? user.id : null;
   const restored = useRef<string | null>(null);
   useEffect(() => {
+    if (ready && !uid && restored.current) { restored.current = null; save("th_cart", []); setCart([]); } // signed out: the bag was theirs
     if (!ready || !uid) return;
     savedCart().then((s) => { if (s.length) setCart((c) => (c.length ? c : s)); }).finally(() => { restored.current = uid; });
   }, [ready, uid]);

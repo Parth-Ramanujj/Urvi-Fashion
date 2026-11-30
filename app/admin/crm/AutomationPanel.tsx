@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Plus, Save, Trash2, Zap } from "lucide-react";
 import { Modal } from "@/components/ui";
-import { removeAutoReplyRule, saveAutomation, saveAutoReplyRule } from "@/lib/integration-actions";
+import { removeAutoReplyRule, saveAutoReplyRule, saveAutomation } from "@/lib/crm/settings-actions";
 import type { Automation, WhatsAppAutoReplyRule } from "@/lib/types";
 import { useAct } from "../_ui";
 

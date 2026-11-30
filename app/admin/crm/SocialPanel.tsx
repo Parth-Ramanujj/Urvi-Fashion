@@ -3,14 +3,7 @@ import { useRef, useState } from "react";
 import { Calendar, Camera, ExternalLink, ImagePlus, Plus, Send, Sparkles, ThumbsUp, Trash2, Upload, Wand2 } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { useApp } from "@/components/Providers";
-import {
-  publishSocialPost,
-  quickConnectSocialAccount,
-  removeArthaSocialRule,
-  saveSocialRule,
-  toggleArthaSocialRule,
-  uploadPostMedia,
-} from "@/lib/integration-actions";
+import { publishSocialPost, quickConnectSocialAccount, removeArthaSocialRule, saveSocialRule, toggleArthaSocialRule, uploadPostMedia } from "@/lib/crm/social-actions";
 import { useAct } from "../_ui";
 import type { CrmData, CrmProduct, CrmRule } from "./types";
 

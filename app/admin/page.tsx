@@ -1,3 +1,4 @@
+import { pageUser } from "@/lib/auth";
 import Link from "next/link";
 import { AlertTriangle, IndianRupee, ShoppingCart, TrendingUp, Users } from "lucide-react";
 import ProductImage from "@/components/ProductImage";
@@ -11,7 +12,8 @@ import QuickRestock from "./QuickRestock";
 const DAY = 86_400_000;
 const EXCLUDED = ["cancelled", "returned"];
 
-export default function Dashboard() {
+export default async function Dashboard() {
+  await pageUser("/admin", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const d = db();
   const now = Date.now();
   const counted = d.orders.filter((o) => !EXCLUDED.includes(o.status));

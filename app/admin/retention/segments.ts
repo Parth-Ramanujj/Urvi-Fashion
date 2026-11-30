@@ -1,4 +1,4 @@
-import { lifetimeSpend, tierOf } from "@/lib/retention-core";
+import { spendByUser, tierOf } from "@/lib/retention-core";
 import type { DB, Tier, User } from "@/lib/types";
 
 export const SEGMENTS = {
@@ -17,18 +17,28 @@ export type CustomerRow = { user: User; orders: number; spend: number; lastOrder
 export function segmentCustomers(d: DB, now = Date.now()): CustomerRow[] {
   const { atRiskDays, churnDays, vipOrders } = d.retention.segments;
   const DAY = 86_400_000;
+  // one pass over orders instead of one per customer (this also runs inside the write lock from sendSegmentOffer)
+  const spendOf = spendByUser(d);
+  const byUser = new Map<string, { n: number; last: number }>();
+  for (const o of d.orders) {
+    if (o.status === "cancelled") continue;
+    const s = byUser.get(o.userId) ?? { n: 0, last: 0 };
+    s.n++; s.last = Math.max(s.last, o.createdAt);
+    byUser.set(o.userId, s);
+  }
   return d.users.filter((u) => u.role === "customer" && !u.blocked).map((user) => {
-    const mine = d.orders.filter((o) => o.userId === user.id && o.status !== "cancelled");
-    const lastOrderAt = mine.length ? Math.max(...mine.map((o) => o.createdAt)) : null;
-    const spend = lifetimeSpend(d, user.id);
+    const mine = byUser.get(user.id);
+    const count = mine?.n ?? 0;
+    const lastOrderAt = mine ? mine.last : null;
+    const spend = spendOf.get(user.id) ?? 0;
     const age = lastOrderAt === null ? Infinity : (now - lastOrderAt) / DAY;
     const segment: Segment =
       lastOrderAt === null ? "never"
       : age > churnDays ? "churned"
       : age > atRiskDays ? "at_risk"
-      : mine.length >= vipOrders ? "vip"
-      : mine.length >= 2 ? "active"
+      : count >= vipOrders ? "vip"
+      : count >= 2 ? "active"
       : "new";
-    return { user, orders: mine.length, spend, lastOrderAt, tier: tierOf(spend, d.retention.tiers).tier, segment };
+    return { user, orders: count, spend, lastOrderAt, tier: tierOf(spend, d.retention.tiers).tier, segment };
   });
 }

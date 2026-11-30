@@ -248,7 +248,10 @@ export function queueMessage(d: DB, input: QueueMessageInput): IntegrationMessag
   };
   const list = (d.integrationMessages ??= []);
   list.unshift(msg);
-  if (list.length > 2000) list.length = 2000;
+  // Trim only finished entries so undelivered (queued/sending) messages are never lost.
+  for (let i = list.length - 1; i >= 0 && list.length > 2000; i--) {
+    if (list[i].status !== "queued" && list[i].status !== "sending") list.splice(i, 1);
+  }
   return msg;
 }
 
@@ -275,6 +278,7 @@ export function queueAutomation(
   });
   if (!body) return null;
   const msg = queueMessage(d, { channel: "whatsapp", to: digits, userId: user.id, automation: key, body });
+  if (a.delayMinutes > 0) msg.sendAfter = msg.createdAt + a.delayMinutes * 60_000;
   a.lastRunAt = Date.now();
   a.sent = (a.sent ?? 0) + 1;
   return msg;

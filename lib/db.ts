@@ -58,12 +58,13 @@ async function createSchema() {
 }
 
 async function loadSql(q: Q) {
+  // Version first: the rows read after it can only be newer than the tag (never older), so the next mutate reloads instead of overwriting a commit it missed.
+  const { rows: meta } = await q.query<{ version: string }>("SELECT version FROM store_meta WHERE id = 1");
   const rows = new Map<string, { id: string; data: unknown }[]>();
   for (const t of TABLES) {
     const { rows: rs } = await q.query<{ id: string; data: unknown }>(`SELECT id, data FROM "${t}" ORDER BY pos`);
     rows.set(t, rs.map((r) => ({ id: r.id, data: r.data })));
   }
-  const { rows: meta } = await q.query<{ version: string }>("SELECT version FROM store_meta WHERE id = 1");
   g.__snap = snapshotOf(toRows(fromRows(rows)));
   const d = fromRows(rows);
   migrate(d);
@@ -147,7 +148,7 @@ async function mutateSql<T>(fn: (d: DB) => T): Promise<T> {
     return r;
   } catch (e) {
     await conn.query("ROLLBACK").catch(() => {});
-    if (g.__snap) g.__db = fromSnapshot(g.__snap);
+    if (g.__snap) { g.__db = fromSnapshot(g.__snap); migrate(g.__db); } // the snapshot predates migrate(), so re-apply it
     throw e;
   } finally {
     conn.release();
@@ -187,6 +188,13 @@ export function mutate<T>(fn: (d: DB) => T): Promise<T> {
       throw e;
     }
   });
+}
+
+/** Cheap liveness check for load balancers (dbStatus() scans every table, so keep it for the admin page). */
+export async function ping() {
+  db();
+  if (usePg) await g.__pool!.query("SELECT 1");
+  return usePg ? "postgres" as const : "file" as const;
 }
 
 /* ---------------- Administration (Admin → Database) ---------------- */

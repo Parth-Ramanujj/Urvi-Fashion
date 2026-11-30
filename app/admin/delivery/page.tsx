@@ -1,3 +1,4 @@
+import { pageUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { DEFAULT_DELIVERY } from "@/lib/retention-core";
 import { PageTitle } from "../_ui";
@@ -8,6 +9,7 @@ export const metadata = { title: "Delivery" };
 const OPEN = ["placed", "packed", "shipped", "out_for_delivery"];
 
 export default async function DeliveryAdmin() {
+  await pageUser("/admin/delivery", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const d = db();
   const s = d.delivery ?? DEFAULT_DELIVERY;
   const since = Date.now() - 30 * 86_400_000;

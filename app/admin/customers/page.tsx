@@ -1,17 +1,19 @@
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { Money } from "@/components/ui";
-import { currentUser } from "@/lib/auth";
+import { currentUser, pageUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { lifetimeSpend, tierOf } from "@/lib/retention-core";
+import { spendByUser, tierOf } from "@/lib/retention-core";
 import { AdjustCoins } from "../retention/Retention";
 import { PageTitle } from "../_ui";
 import UserControls from "./UserControls";
 
 export default async function Customers({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  await pageUser("/admin/customers", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const { q = "", role = "" } = await searchParams;
   const me = await currentUser();
   const d = db();
+  const spendOf = spendByUser(d);
   const stats = new Map<string, { orders: number; spend: number }>();
   for (const o of d.orders) {
     const s = stats.get(o.userId) ?? { orders: 0, spend: 0 };
@@ -50,7 +52,7 @@ export default async function Customers({ searchParams }: { searchParams: Promis
                   <td className="hidden text-zinc-500 lg:table-cell">{new Date(u.lastActiveAt).toLocaleDateString("en-IN")}</td>
                   <td className="hidden tabular-nums md:table-cell">{s.orders}</td>
                   <td className="hidden sm:table-cell"><Money v={s.spend} /></td>
-                  <td className="hidden md:table-cell">{u.role === "customer" ? (() => { const t = tierOf(lifetimeSpend(d, u.id), d.retention.tiers).tier; return <div className="flex items-center gap-2"><span className="tabular-nums">🪙 {(u.coins ?? 0).toLocaleString("en-IN")}</span><span className="badge text-white" style={{ background: t.color }}>{t.name}</span><AdjustCoins userId={u.id} name={u.name} /></div>; })() : <span className="text-zinc-400">—</span>}</td>
+                  <td className="hidden md:table-cell">{u.role === "customer" ? (() => { const t = tierOf(spendOf.get(u.id) ?? 0, d.retention.tiers).tier; return <div className="flex items-center gap-2"><span className="tabular-nums">🪙 {(u.coins ?? 0).toLocaleString("en-IN")}</span><span className="badge text-white" style={{ background: t.color }}>{t.name}</span><AdjustCoins userId={u.id} name={u.name} /></div>; })() : <span className="text-zinc-400">—</span>}</td>
                   <td className="p-3"><UserControls id={u.id} role={u.role} blocked={u.blocked} self={u.id === me?.id} /></td>
                 </tr>
               );

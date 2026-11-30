@@ -8,7 +8,7 @@ export type Quote = Awaited<ReturnType<typeof quote>>;
 
 /** Server-priced view of the local cart; re-runs whenever the bag, coupon or delivery speed changes. */
 export function useQuote(coupon: string, speed: DeliverySpeed, useCoins = false, addressId?: string) {
-  const { cart } = useApp();
+  const { cart, toast } = useApp();
   const [q, setQ] = useState<Quote | null>(null);
   const [loading, setLoading] = useState(true);
   const key = JSON.stringify(cart.map((l) => [l.productId, l.color, l.size, l.qty]));
@@ -16,7 +16,9 @@ export function useQuote(coupon: string, speed: DeliverySpeed, useCoins = false,
     let live = true;
     setLoading(true);
     quote(cart.map(({ productId, color, size, qty }) => ({ productId, color, size, qty })), coupon || undefined, speed, useCoins, addressId)
-      .then((r) => { if (live) { setQ(r); setLoading(false); } });
+      .then((r) => { if (live) setQ(r); })
+      .catch(() => { if (live) toast("Couldn't update prices. Check your connection and try again.", "err"); })
+      .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, coupon, speed, useCoins, addressId]);

@@ -198,7 +198,8 @@ export async function bulkImportProducts(csvText: string) {
         const hex = HEX.test(ch ?? "") ? ch!.toLowerCase() : "#1c1c1e";
         return { name: str(cn || "Default", 30), hex, images: validImg ? [validImg] : artImages(kind, hex) };
       });
-      const stock = Math.max(0, Math.min(100000, Math.round(Number(col(r, "stock")) || 10)));
+      const stockRaw = col(r, "stock").trim(); // blank = default 10; an explicit 0 must stay 0 (sold out)
+      const stock = Math.max(0, Math.min(100000, Math.round(stockRaw === "" ? 10 : Number(stockRaw) || 0)));
       const slugBase = slugify(name) || `item-${i}`;
       const slug = `${slugBase}-${newId(3).toLowerCase()}`;
       const skuBase = slug.slice(0, 10).toUpperCase();
@@ -303,7 +304,11 @@ export async function setUserRole(id: string, role: Role) {
     const me = await requireUser("admin");
     if (id === me.id) fail("You can't change your own role");
     if (!["customer", "admin", "delivery"].includes(role)) fail("Invalid role");
-    await mutate((d) => { const u = d.users.find((x) => x.id === id); if (!u) fail("User not found"); u.role = role; u.tokenVersion = (u.tokenVersion ?? 0) + 1; });
+    await mutate((d) => {
+      const u = d.users.find((x) => x.id === id); if (!u) fail("User not found");
+      // re-checked inside the write lock so two admins demoting each other can't leave the store with none
+      if (u.role === "admin" && role !== "admin" && d.users.filter((x) => x.role === "admin" && x.id !== id).length === 0) fail("Can't remove the last admin");
+      u.role = role; u.tokenVersion = (u.tokenVersion ?? 0) + 1; });
     revalidatePath("/admin/customers");
   });
 }
@@ -333,14 +338,15 @@ export async function saveCoupon(input: Partial<Coupon>) {
     if (!/^[A-Z0-9]{4,20}$/.test(code)) fail("Code must be 4–20 letters/numbers");
     const value = num(input.value, 1, 100000), minOrder = num(input.minOrder ?? 0, 0);
     if (Number.isNaN(value) || Number.isNaN(minOrder)) fail("Enter valid amounts");
-    if (input.type === "percent" && value > 90) fail("Percent discount must be 1–90");
+    const type = input.type === "flat" ? "flat" : "percent"; // anything not flat is stored as percent, so cap it as one
+    if (type === "percent" && value > 90) fail("Percent discount must be 1–90");
     const max = input.maxDiscount ? num(input.maxDiscount, 1) : undefined;
     const expiresAt = input.expiresAt ? Number(input.expiresAt) : undefined;
     if (expiresAt !== undefined && !(expiresAt > Date.now())) fail("Expiry must be in the future");
     await mutate((d) => {
       if (d.coupons.some((c) => c.code === code)) fail("A coupon with this code already exists");
       d.coupons.unshift({
-        code, description: str(input.description, 140) || (input.type === "percent" ? `${value}% off` : `₹${value} off`), type: input.type === "flat" ? "flat" : "percent", value, minOrder,
+        code, description: str(input.description, 140) || (type === "percent" ? `${value}% off` : `₹${value} off`), type, value, minOrder,
         maxDiscount: max && !Number.isNaN(max) ? max : undefined, expiresAt, active: true, used: 0,
       });
     });
@@ -351,7 +357,7 @@ export async function saveCoupon(input: Partial<Coupon>) {
 export async function setCouponActive(code: string, active: boolean) {
   return run(async () => {
     await requireUser("admin");
-    await mutate((d) => { const c = d.coupons.find((x) => x.code === code); if (!c) fail("Coupon not found"); c.active = active; });
+    await mutate((d) => { const c = d.coupons.find((x) => x.code === code); if (!c) fail("Coupon not found"); c.active = active === true; });
     revalidatePath("/admin/marketing");
   });
 }
@@ -370,7 +376,7 @@ export async function createFlashSale(productIds: string[], percent: number, end
     const pct = num(percent, 5, 80);
     if (Number.isNaN(pct)) fail("Discount must be 5–80%");
     if (!(Number(endsAt) > Date.now())) fail("End time must be in the future");
-    if (!productIds?.length) fail("Pick at least one product");
+    if (!Array.isArray(productIds) || !productIds.length) fail("Pick at least one product");
     await mutate((d) => { for (const p of d.products) if (productIds.includes(p.id)) p.flashSale = { percent: pct, endsAt: Number(endsAt) }; });
     touchAdmin();
   });

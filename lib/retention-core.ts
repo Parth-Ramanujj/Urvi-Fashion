@@ -142,6 +142,12 @@ export function migrate(d: DB) {
 
 const COUNTED = new Set(["delivered", "return_requested", "exchange_requested", "exchanged", "return_rejected"]);
 export const lifetimeSpend = (d: DB, userId: string) => d.orders.filter((o) => o.userId === userId && COUNTED.has(o.status)).reduce((s, o) => s + o.totals.total, 0);
+/** lifetimeSpend for every shopper in one pass over orders: use this in lists instead of calling lifetimeSpend per row. */
+export function spendByUser(d: DB) {
+  const m = new Map<string, number>();
+  for (const o of d.orders) if (COUNTED.has(o.status)) m.set(o.userId, (m.get(o.userId) ?? 0) + o.totals.total);
+  return m;
+}
 
 export function tierOf(spend: number, tiers: Tier[]) {
   const sorted = [...tiers].sort((a, b) => a.minSpend - b.minSpend);

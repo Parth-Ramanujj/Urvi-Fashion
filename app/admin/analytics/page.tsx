@@ -1,3 +1,4 @@
+import { pageUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PageTitle } from "../_ui";
 import AnalyticsClient from "./AnalyticsClient";
@@ -5,7 +6,8 @@ import AnalyticsClient from "./AnalyticsClient";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Analytics" };
 
-export default function AnalyticsPage() {
+export default async function AnalyticsPage() {
+  await pageUser("/admin/analytics", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const d = db();
   const events = d.analytics ?? [];
   const orders = d.orders.map((o) => ({

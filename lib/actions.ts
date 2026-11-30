@@ -5,7 +5,7 @@ import { queueAutomation, storeUrl } from "./automation-core";
 import { currentUser, endSession, requireUser, startSession } from "./auth";
 import { deliverInBackground, trackMetaPurchaseInBackground } from "./integrations";
 import { randomInt } from "node:crypto";
-import { hashPassword, hmac, newId, orderRef, safeEqual, verifyPassword } from "./crypto";
+import { hashPassword, hmac, newId, orderRef, safeEqual, verifyPasswordAsync } from "./crypto";
 import { activePlan, creditCoins, grantBirthday, maxRedeemable, newReferralCode } from "./retention-core";
 import { db, mutate } from "./db";
 import { CURRENCIES, LANGS } from "./i18n";
@@ -37,6 +37,8 @@ function recordFailedLogin(email: string) {
   const recent = (loginAttempts.get(email) ?? []).filter((t) => now - t < 15 * 60_000);
   recent.push(now);
   loginAttempts.set(email, recent);
+  // entries are only removed on success, so sweep expired ones before the map grows from email spraying
+  if (loginAttempts.size > 5000) for (const [k, ts] of loginAttempts) if (now - ts[ts.length - 1] >= 15 * 60_000) loginAttempts.delete(k);
 }
 
 /* ---------------- Preferences ---------------- */
@@ -89,7 +91,7 @@ export async function login(input: { email: string; password: string }) {
     const email = cleanEmail(input.email);
     checkLoginRate(email);
     const u = db().users.find((x) => x.email === email);
-    if (!u || !verifyPassword(String(input.password ?? ""), u.passwordHash)) {
+    if (!u || !(await verifyPasswordAsync(String(input.password ?? ""), u.passwordHash))) {
       recordFailedLogin(email);
       void mutate((d) => recordActivity(d, { kind: "login_failed", userId: u?.id, userName: u?.name ?? email, meta: email })).catch((e) => console.error("[login] activity log failed", e));
       fail("Incorrect email or password");
@@ -316,8 +318,9 @@ export async function addReview(form: FormData) {
     const productId = str(form.get("productId"), 20);
     const rating = Math.round(Number(form.get("rating")));
     const title = str(form.get("title"), 80), body = str(form.get("body"), 1500);
-    const p = db().products.find((x) => x.id === productId);
+    const p = db().products.find((x) => x.id === productId && x.active);
     if (!p) fail("Product not found");
+    if (db().reviews.some((r) => r.userId === me.id && r.productId === productId)) fail("You've already reviewed this product");
     if (!(rating >= 1 && rating <= 5)) fail("Please choose a star rating");
     if (body.length < 10) fail("Tell us a little more (10+ characters)");
     const files = form.getAll("photos").slice(0, 4);
@@ -325,6 +328,7 @@ export async function addReview(form: FormData) {
     const orders = db().orders.filter((o) => o.userId === me.id && ["delivered", "returned", "exchanged", "return_requested", "exchange_requested", "return_rejected"].includes(o.status));
     const bought = orders.flatMap((o) => o.items).find((i) => i.productId === productId);
     await mutate((d) => {
+      if (d.reviews.some((r) => r.userId === me.id && r.productId === productId)) fail("You've already reviewed this product");
       const prod = d.products.find((x) => x.id === productId)!;
       prod.rating = Math.round(((prod.rating * prod.ratingCount + rating) / (prod.ratingCount + 1)) * 10) / 10;
       prod.ratingCount++;
@@ -362,7 +366,12 @@ export async function placeOrder(input: {
         v.stock -= l.qty;
         d.products.find((p) => p.id === l.productId)!.sold += l.qty;
       }
-      if (r.code) d.coupons.find((c) => c.code === r.code)!.used++;
+      if (r.code) {
+        const cp = d.coupons.find((c) => c.code === r.code)!;
+        // priceLines checked this on a snapshot; re-check under the lock so two parallel checkouts can't both redeem it
+        if (cp.onePerUser && d.orders.some((o) => o.userId === me.id && o.couponCode === r.code && o.status !== "cancelled")) fail("You've already used this coupon");
+        cp.used++;
+      }
       const user = d.users.find((x) => x.id === me.id)!;
       const coinsUsed = r.totals.coins ?? 0;
       if (coinsUsed > (user.coins ?? 0)) fail("Your coin balance changed. Please review your order.");
@@ -465,7 +474,7 @@ export async function myNotifications() {
   const me = await currentUser();
   if (!me) return [];
   // Birthday reward is granted lazily the first time the shopper is active in their birthday month.
-  if (me.dob && me.role === "customer") await mutate((d) => { grantBirthday(d, d.users.find((x) => x.id === me.id)!); });
+  if (me.dob && me.role === "customer" && Number(me.dob.slice(5, 7)) === new Date().getMonth() + 1 && me.birthdayRewardYear !== new Date().getFullYear()) await mutate((d) => { grantBirthday(d, d.users.find((x) => x.id === me.id)!); });
   return db().notifications.filter((n) => n.userId === me.id || (n.userId === null && n.createdAt >= me.createdAt - 7 * 86_400_000))
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 20)
     .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: n.readBy.includes(me.id) }));
@@ -562,7 +571,7 @@ export async function changePassword(input: { current?: string; next: string }) 
     const me = await requireUser();
     const next = String(input.next ?? "");
     // Accounts created by OTP/Google have no password yet and may set one without the current password.
-    if (me.passwordHash && !verifyPassword(String(input.current ?? ""), me.passwordHash)) fail("Current password is incorrect");
+    if (me.passwordHash && !(await verifyPasswordAsync(String(input.current ?? ""), me.passwordHash))) fail("Current password is incorrect");
     if (next.length < 8 || !/\d/.test(next) || !/[a-zA-Z]/.test(next)) fail("New password needs 8+ characters with letters and numbers");
     await mutate((d) => {
       const u = d.users.find((x) => x.id === me.id)!;

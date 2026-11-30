@@ -1,3 +1,4 @@
+import { pageUser } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -5,6 +6,7 @@ import { db } from "@/lib/db";
 import ProductForm from "./ProductForm";
 
 export default async function EditProduct({ params }: { params: Promise<{ id: string }> }) {
+  await pageUser("/admin/products", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const { id } = await params;
   const p = id === "new" ? null : db().products.find((x) => x.id === id);
   if (p === undefined) notFound();

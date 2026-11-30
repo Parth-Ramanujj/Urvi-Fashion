@@ -267,6 +267,12 @@ export interface IntegrationMessage {
   createdAt: number;
   sentAt?: number;
   claimedAt?: number;
+  /** Random token of the delivery run that currently owns a "sending" claim. */
+  claimToken?: string;
+  /** Delivery attempts so far; the message is failed after 3. */
+  attempts?: number;
+  /** Not delivered before this time (automation delayMinutes). */
+  sendAfter?: number;
 }
 
 export interface CrmProfile {

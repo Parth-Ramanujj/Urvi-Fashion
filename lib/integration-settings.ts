@@ -32,6 +32,9 @@ export const maskSecret = (v: string | undefined | null) => {
   return s.length <= 6 ? "••••••" : `••••${s.slice(-4)}`;
 };
 
+/** Hide the ?token= webhook secret before a URL reaches a client component. */
+export const maskWebhookUrl = (url: string) => url.replace(/([?&]token=)[^&#]*/gi, "$1••••");
+
 export function appBaseUrl(): string {
   const direct = env("APP_URL") || env("NEXT_PUBLIC_APP_URL") || env("NEXT_PUBLIC_SITE_URL");
   if (direct) return direct.replace(/\/+$/, "");

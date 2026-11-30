@@ -1,3 +1,4 @@
+import { pageUser } from "@/lib/auth";
 import {
   arthaConfig,
   conversations,
@@ -12,7 +13,7 @@ import {
   wallet,
 } from "@/lib/artha";
 import { db } from "@/lib/db";
-import { integrationView } from "@/lib/integration-settings";
+import { integrationView, maskWebhookUrl } from "@/lib/integration-settings";
 import { metaAdsConfigured, metaCampaigns, metaInsights } from "@/lib/meta";
 import { unitPrice } from "@/lib/pricing";
 import { segmentCustomers } from "../retention/segments";
@@ -38,6 +39,7 @@ const text = (v: unknown): string | undefined => (typeof v === "string" && v ? v
 const val = <T,>(r: PromiseSettledResult<T>, fallback: T): T => (r.status === "fulfilled" ? r.value : fallback);
 
 export default async function CrmPage() {
+  await pageUser("/admin/crm", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const d = db();
   const settings = integrationView();
   const rows = segmentCustomers(d);
@@ -119,7 +121,7 @@ export default async function CrmPage() {
     results.forEach((r, i) => { if (r.status === "rejected") errors.push(`${labels[i]}: ${r.reason instanceof Error ? r.reason.message : "failed"}`); });
 
     sessions = val(results[0], []).map((s) => ({ id: s.id, name: s.name, status: s.status, phone: s.phone, engineType: s.engineType }));
-    webhooks = val(results[1], []).map((w) => ({ id: w.id, url: w.url, events: w.events, active: w.active }));
+    webhooks = val(results[1], []).map((w) => ({ id: w.id, url: maskWebhookUrl(w.url ?? ""), events: w.events, active: w.active }));
     accounts = val(results[2], []).map((a) => ({
       id: String(a.id),
       platform: text(a.platform),

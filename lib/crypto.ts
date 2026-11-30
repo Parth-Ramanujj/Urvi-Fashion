@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 
 export const newId = (n = 9) => randomBytes(n).toString("base64url");
 export const orderRef = (prefix = "ORD") => `${prefix}${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -19,6 +19,25 @@ export function verifyPassword(pw: string, stored?: string): boolean {
   // Normalised first (how new hashes are made); raw as fallback for any hash made before normalising.
   const n = asciiDigits(pw);
   return checkHash(n, stored) || (n !== pw && checkHash(pw, stored));
+}
+
+/** Same as verifyPassword but off the event loop: use it on request paths so a burst of logins can't stall the server. */
+export async function verifyPasswordAsync(pw: string, stored?: string): Promise<boolean> {
+  const n = asciiDigits(pw);
+  return (await checkHashAsync(n, stored)) || (n !== pw && (await checkHashAsync(pw, stored)));
+}
+
+function checkHashAsync(pw: string, stored?: string) {
+  const [salt, hash] = stored?.includes(":") ? stored.split(":") : [];
+  if (!salt || !hash) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    try {
+      scrypt(pw, Buffer.from(salt, "hex"), 64, (err, b) => {
+        const a = Buffer.from(hash, "hex");
+        resolve(!err && a.length === b.length && timingSafeEqual(a, b));
+      });
+    } catch { resolve(false); }
+  });
 }
 
 function checkHash(pw: string, stored?: string) {

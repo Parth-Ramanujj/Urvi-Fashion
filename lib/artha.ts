@@ -195,13 +195,14 @@ export async function listSessions(): Promise<ArthaSession[]> {
   return asList<ArthaSession>(await arthaFetch<unknown>("/api/sessions?limit=50"));
 }
 
-export async function sendWhatsAppText(chatId: string, text: string, sessionId?: string): Promise<{ id?: string }> {
+export async function sendWhatsAppText(chatId: string, text: string, sessionId?: string, idempotencyKey?: string): Promise<{ id?: string }> {
   const cfg = arthaConfig();
   const sid = sessionId || cfg.sessionId;
   if (!sid) throw new ArthaError("No WhatsApp session selected. Add a session id in Admin → CRM → Settings.", 0);
   const data = await arthaFetch<unknown>(`/api/sessions/${encodeURIComponent(sid)}/messages/send-text`, {
     method: "POST",
-    headers: { "Idempotency-Key": `crm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}` },
+    // Queued sends pass a per-message key so a re-claimed message is not delivered twice.
+    headers: { "Idempotency-Key": idempotencyKey || `crm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}` },
     body: JSON.stringify({ chatId, text: text.slice(0, 4096) }),
   });
   return { id: pickString(data, ["id", "messageId", "message_id", "waMessageId"]) };

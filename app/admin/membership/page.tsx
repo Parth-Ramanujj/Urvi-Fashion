@@ -1,3 +1,4 @@
+import { pageUser } from "@/lib/auth";
 import Link from "next/link";
 import { Crown, IndianRupee, Repeat, Users } from "lucide-react";
 import { Money } from "@/components/ui";
@@ -10,6 +11,7 @@ export const metadata = { title: "Membership" };
 const DAY = 86_400_000;
 
 export default async function MembershipAdmin() {
+  await pageUser("/admin/membership", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const d = db();
   const now = Date.now();
   const m = d.retention.membership ?? { enabled: false, plans: [] };

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { BarChart3, ExternalLink, Megaphone, Plus } from "lucide-react";
-import { createMetaCampaignAction, testMetaConnection } from "@/lib/integration-actions";
+import { createMetaCampaignAction, testMetaConnection } from "@/lib/crm/meta-actions";
 import { useAct } from "../_ui";
 import type { CrmData } from "./types";
 

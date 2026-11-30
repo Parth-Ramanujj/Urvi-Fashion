@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { after } from "next/server";
 import { ensureIntegrations, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, storeUrl } from "./automation-core";
 import { ArthaError, arthaConfig, replySocial, sendWhatsAppText } from "./artha";
@@ -10,7 +10,11 @@ import { sendMetaEvent, type MetaEventInput } from "./meta";
 import type { DB, IntegrationMessage } from "./types";
 
 /* ---------------- Outbound delivery ---------------- */
-async function claimQueued(limit: number): Promise<IntegrationMessage[]> {
+const STALE_CLAIM_MS = 120_000;
+const MAX_ATTEMPTS = 3;
+
+async function claimQueued(limit: number): Promise<{ claim: string; messages: IntegrationMessage[] }> {
+  const claim = randomBytes(9).toString("base64url");
   const ids = await mutate((d) => {
     const now = Date.now();
     const out: string[] = [];
@@ -18,16 +22,25 @@ async function claimQueued(limit: number): Promise<IntegrationMessage[]> {
     for (let i = list.length - 1; i >= 0 && out.length < limit; i--) {
       const m = list[i];
       if (m.channel !== "whatsapp" || m.direction !== "out") continue;
-      const stale = m.status === "sending" && now - (m.claimedAt ?? 0) > 120_000;
+      const stale = m.status === "sending" && now - (m.claimedAt ?? 0) > STALE_CLAIM_MS;
       if (m.status !== "queued" && !stale) continue;
+      if (m.sendAfter && m.sendAfter > now) continue;
+      if ((m.attempts ?? 0) >= MAX_ATTEMPTS) {
+        m.status = "failed";
+        m.error ??= `Gave up after ${MAX_ATTEMPTS} attempts`;
+        m.claimToken = undefined;
+        continue;
+      }
       m.status = "sending";
       m.claimedAt = now;
+      m.claimToken = claim;
+      m.attempts = (m.attempts ?? 0) + 1;
       out.push(m.id);
     }
     return out;
   });
   const d = db();
-  return ids.map((id) => d.integrationMessages?.find((m) => m.id === id)).filter(Boolean) as IntegrationMessage[];
+  return { claim, messages: ids.map((id) => d.integrationMessages?.find((m) => m.id === id)).filter(Boolean) as IntegrationMessage[] };
 }
 
 /** Send every claimed WhatsApp message through Artha and update its status. */
@@ -36,28 +49,43 @@ export async function deliverQueuedMessages(limit = 20): Promise<{ sent: number;
   if (!settings.whatsapp.enabled) return { sent: 0, failed: 0, pending: 0 };
   const cfg = arthaConfig();
   if (!cfg.configured) return { sent: 0, failed: 0, pending: 0 };
-  const claimed = await claimQueued(Math.min(50, Math.max(1, limit)));
+  const { claim, messages: claimed } = await claimQueued(Math.min(50, Math.max(1, limit)));
+  const ours = (d: DB, id: string) => {
+    const x = d.integrationMessages?.find((y) => y.id === id);
+    return x && x.status === "sending" && x.claimToken === claim ? x : undefined;
+  };
   let sent = 0, failed = 0;
   for (const m of claimed) {
+    // Refresh the claim right before each send so a long batch is not re-claimed by another worker.
+    const still = await mutate((d) => {
+      const x = ours(d, m.id);
+      if (x) x.claimedAt = Date.now();
+      return !!x;
+    });
+    if (!still) continue;
     try {
-      const res = await sendWhatsAppText(`${m.to}@c.us`, m.body);
+      const res = await sendWhatsAppText(`${m.to}@c.us`, m.body, undefined, `crm-${m.id}`);
       await mutate((d) => {
-        const x = d.integrationMessages?.find((y) => y.id === m.id);
-        if (x && x.status === "sending") {
+        const x = ours(d, m.id);
+        if (x) {
           x.status = "sent";
           x.sentAt = Date.now();
           x.providerId = res.id || x.providerId;
           x.error = undefined;
+          x.claimToken = undefined;
         }
       });
       sent++;
     } catch (e) {
       const error = e instanceof ArthaError ? e.message : "Could not send WhatsApp message";
+      // Timeouts, rate limits and 5xx are retried (the idempotency key makes that safe); others fail now.
+      const transient = !(e instanceof ArthaError) || e.status === 0 || e.status === 429 || e.status >= 500;
       await mutate((d) => {
-        const x = d.integrationMessages?.find((y) => y.id === m.id);
-        if (x && x.status === "sending") {
-          x.status = "failed";
+        const x = ours(d, m.id);
+        if (x) {
+          x.status = transient && (x.attempts ?? 0) < MAX_ATTEMPTS ? "queued" : "failed";
           x.error = error.slice(0, 300);
+          x.claimToken = undefined;
         }
       });
       failed++;
@@ -135,6 +163,7 @@ export async function processArthaWebhook(body: unknown): Promise<WebhookResult>
     const channel = (["instagram", "facebook", "messenger", "telegram", "youtube"].includes(p.platform) ? p.platform : "system") as IntegrationMessage["channel"];
     let replyQueued = false;
     let inbound = false;
+    let repliedRecently = false;
     await mutate((d) => {
       const s = ensureIntegrations(d);
       s.lastWebhookAt = Date.now();
@@ -144,9 +173,12 @@ export async function processArthaWebhook(body: unknown): Promise<WebhookResult>
         queueMessage(d, { channel, direction: "in", from: p.accountId || p.from, body: p.text, status: "received", accountId: p.accountId, threadId: p.threadId, providerId: p.id });
         inbound = true;
       }
+      // One auto-reply per thread per day, otherwise two bots can reply to each other forever.
+      const dayAgo = Date.now() - 86_400_000;
+      repliedRecently = !!p.threadId && (d.integrationMessages ?? []).some((m) => m.automation === "social_auto_reply" && m.threadId === p.threadId && m.createdAt >= dayAgo);
     });
     const s = rawIntegrations();
-    if (inbound && s.social.enabled && s.social.autoReply && p.text && p.accountId && p.threadId && ["instagram", "facebook"].includes(p.platform)) {
+    if (inbound && !repliedRecently && s.social.enabled && s.social.autoReply && p.text && p.accountId && p.threadId && ["instagram", "facebook"].includes(p.platform)) {
       const reply = renderTemplate(s.social.defaultReply, { name: "", first: "", brand: db().brand?.name ?? "", link: storeUrl("/") });
       if (reply) {
         try {
@@ -185,11 +217,14 @@ export async function processArthaWebhook(body: unknown): Promise<WebhookResult>
     return { event, inbound: false, replyQueued: false };
   }
 
-  if (p.fromMe || !p.from || p.from.endsWith("@g.us") || p.from === "status@broadcast") {
+  // Only 1:1 chats: groups, broadcasts, channels and unknown ids must not match a customer.
+  if (p.fromMe || !/^\+?\d+(@c\.us|@s\.whatsapp\.net)?$/i.test(p.from)) {
     return { event, inbound: false, replyQueued: false, note: "Ignored group/self message" };
   }
 
   const digits = phoneDigits(p.from, rawIntegrations().whatsapp.defaultCountryCode);
+  // An empty number would match the first customer without a phone.
+  if (!digits) return { event, inbound: false, replyQueued: false, note: "Ignored message without a phone number" };
   let inbound = false;
   let replyQueued = false;
 

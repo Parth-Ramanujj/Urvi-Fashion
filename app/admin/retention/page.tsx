@@ -1,3 +1,4 @@
+import { pageUser } from "@/lib/auth";
 import Link from "next/link";
 import { BellRing, Coins, Gift, Repeat, ShoppingBag, Users } from "lucide-react";
 import ProductImage from "@/components/ProductImage";
@@ -13,6 +14,7 @@ export const metadata = { title: "Retention" };
 const ago = (t: number) => { const h = Math.floor((Date.now() - t) / 3_600_000); return h < 1 ? "just now" : h < 48 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`; };
 
 export default async function RetentionPage() {
+  await pageUser("/admin/retention", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const d = db();
   const r = d.retention;
   const rows = segmentCustomers(d);

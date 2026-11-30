@@ -1,3 +1,4 @@
+import { pageUser } from "@/lib/auth";
 import Link from "next/link";
 import { Download, Plus, Search } from "lucide-react";
 import ProductImage from "@/components/ProductImage";
@@ -9,6 +10,7 @@ import BulkImport from "./BulkImport";
 import { DeleteProduct } from "./DeleteProduct";
 
 export default async function Products({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  await pageUser("/admin/products", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const { q = "", category = "", status = "" } = await searchParams;
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const items = db().products.filter((p) => {

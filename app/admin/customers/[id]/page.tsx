@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ProductImage from "@/components/ProductImage";
 import { Money } from "@/components/ui";
-import { currentUser } from "@/lib/auth";
+import { currentUser, pageUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { activePlan, lifetimeSpend, tierOf } from "@/lib/retention-core";
 import { STATUS_LABEL } from "@/lib/server-utils";
@@ -33,6 +33,7 @@ function Bars({ title, rows }: { title: string; rows: [string, number][] }) {
 }
 
 export default async function CustomerDetail({ params }: { params: Promise<{ id: string }> }) {
+  await pageUser("/admin/customers", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const { id } = await params;
   const d = db();
   const u = d.users.find((x) => x.id === id);

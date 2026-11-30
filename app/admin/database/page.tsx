@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Database, Download, GitBranch, Link2, ShieldCheck } from "lucide-react";
-import { hasStrongSessionSecret } from "@/lib/auth";
+import { hasStrongSessionSecret, pageUser } from "@/lib/auth";
 import { RELATIONS } from "@/lib/db-schema";
 import { dbStatus } from "@/lib/db";
 import { getBrand } from "@/lib/server-utils";
@@ -15,6 +15,7 @@ function Card({ title, icon, children }: { title: string; icon: React.ReactNode;
 }
 
 export default async function DatabasePage() {
+  await pageUser("/admin/database", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const s = await dbStatus();
   const backup = (
     <a href="/admin/backup" className="btn-primary"><Download className="size-4" />Download full backup (JSON)</a>

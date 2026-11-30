@@ -1,9 +1,11 @@
+import { pageUser } from "@/lib/auth";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { PageTitle } from "../_ui";
 import TicketReply from "./TicketReply";
 
 export default async function Support({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  await pageUser("/admin/support", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const { status = "open" } = await searchParams;
   const d = db();
   const tickets = d.tickets.filter((t) => status === "all" || t.status === status).sort((a, b) => (b.messages.at(-1)?.at ?? 0) - (a.messages.at(-1)?.at ?? 0));
