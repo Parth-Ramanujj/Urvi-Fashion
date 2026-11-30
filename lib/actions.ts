@@ -109,7 +109,8 @@ export async function login(input: { email: string; password: string }) {
 
 export async function logout() {
   const me = await currentUser();
-  if (me) await mutate((d) => recordActivity(d, { kind: "logout", userId: me.id, userName: me.name }));
+  // Log only: signing out must not wait on a DB transaction.
+  if (me) void mutate((d) => recordActivity(d, { kind: "logout", userId: me.id, userName: me.name })).catch((e) => console.error("[logout] activity log failed", e));
   await endSession();
   revalidatePath("/", "layout");
 }

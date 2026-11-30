@@ -59,7 +59,7 @@ export default function Header() {
   useEffect(() => setDrawer(false), [path]);
   useEffect(() => { const f = () => setScrolled(scrollY > 8); f(); addEventListener("scroll", f, { passive: true }); return () => removeEventListener("scroll", f); }, []);
 
-  const doLogout = async () => { await logout(); router.push("/"); router.refresh(); };
+  const doLogout = async () => { await logout(); router.push("/"); }; // logout's revalidatePath already clears the router cache: no extra refresh
   const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
 
   return (

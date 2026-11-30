@@ -132,9 +132,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    try {
-      await Api.post('logout');
-    } catch (_) {}
+    // Don't wait for the server: the request already carries the session cookie, so sign out locally right away.
+    Api.post('logout').catchError((_) => null);
     await Api.clearPrivateCache();
     await refresh();
   }
