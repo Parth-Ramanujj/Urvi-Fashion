@@ -2,12 +2,14 @@
 // auto-reply matching and queueing. No I/O, so scripts/selfcheck.ts can exercise the logic.
 import { randomBytes } from "node:crypto";
 import type {
+  WhatsAppTemplateRef,
   Automation,
   AutomationKey,
   DB,
   IntegrationChannel,
   IntegrationMessage,
   IntegrationSettings,
+  SocialRule,
   User,
   WhatsAppAutoReplyRule,
 } from "./types";
@@ -107,10 +109,9 @@ const defaultAutomations = (): Automation[] =>
 export const DEFAULT_INTEGRATIONS: IntegrationSettings = {
   whatsapp: {
     enabled: true,
-    baseUrl: "https://artha-qniz.onrender.com",
-    apiKey: "",
-    sessionId: "",
-    webhookSecret: "",
+    phoneNumberId: "",
+    businessAccountId: "",
+    accessToken: "",
     autoReply: false,
     defaultCountryCode: "91",
     rules: DEFAULT_AUTO_REPLY_RULES,
@@ -119,10 +120,15 @@ export const DEFAULT_INTEGRATIONS: IntegrationSettings = {
     enabled: true,
     autoReply: false,
     defaultReply: "Thanks for your message! Our team will get back to you shortly.",
-    accounts: [],
+    pageId: "",
+    pageToken: "",
+    rules: [],
+    posts: [],
   },
   meta: {
     enabled: false,
+    appSecret: "",
+    verifyToken: "",
     pixelId: "",
     capiToken: "",
     adsToken: "",
@@ -145,7 +151,14 @@ export function mergeIntegrationDefaults(input?: Partial<IntegrationSettings> | 
       rules: Array.isArray(w.rules) ? w.rules : d.whatsapp.rules,
     };
   }
-  if (input.social) d.social = { ...d.social, ...input.social, accounts: Array.isArray(input.social.accounts) ? input.social.accounts : d.social.accounts };
+  if (input.social) {
+    d.social = {
+      ...d.social,
+      ...input.social,
+      rules: Array.isArray(input.social.rules) ? input.social.rules : d.social.rules,
+      posts: Array.isArray(input.social.posts) ? input.social.posts : d.social.posts,
+    };
+  }
   if (input.meta) d.meta = { ...d.meta, ...input.meta };
   const stored = Array.isArray(input.automations) ? input.automations : [];
   d.automations = DEFAULT_AUTOMATION_DEFS.map((def) => {
@@ -211,8 +224,31 @@ export function matchAutoReply(rules: WhatsAppAutoReplyRule[] | undefined, text:
   return (rules ?? []).find((r) => r.enabled && (r.keywords ?? []).some((k) => norm(k) && hay.includes(norm(k))));
 }
 
+/** First enabled social rule that matches this platform, kind (comment/DM) and text. */
+export function matchSocialRule(rules: SocialRule[], platform: "instagram" | "facebook", kind: "comments" | "dms", text: string): SocialRule | undefined {
+  const t = text.toLowerCase().trim();
+  return rules.find((r) => {
+    if (!r.enabled || (r.platform !== "all" && r.platform !== platform) || (r.appliesTo !== "both" && r.appliesTo !== kind)) return false;
+    if (r.matchType === "all") return true;
+    return r.keywords.some((k) => (r.matchType === "exact" ? t === k.toLowerCase().trim() : t.includes(k.toLowerCase().trim())));
+  });
+}
+
 export function automationOf(settings: IntegrationSettings, key: AutomationKey): Automation | undefined {
   return settings.automations.find((a) => a.key === key);
+}
+
+/** Approved-template reference for a message, or undefined when no template is chosen. */
+export function templateRef(
+  t: { templateName?: string; templateLang?: string; templateParams?: string },
+  vars: Record<string, string | number | undefined | null>,
+): WhatsAppTemplateRef | undefined {
+  const name = (t.templateName ?? "").trim();
+  if (!name) return undefined;
+  const raw = (t.templateParams ?? "").trim();
+  // Meta rejects empty parameters, and dropping one would shift {{2}} into {{1}}.
+  const params = raw ? raw.split(",").map((x) => renderTemplate(x.trim(), vars) || "-") : [];
+  return { name, lang: (t.templateLang ?? "").trim() || "en", params };
 }
 
 export interface QueueMessageInput {
@@ -220,6 +256,7 @@ export interface QueueMessageInput {
   direction?: "out" | "in";
   to?: string;
   from?: string;
+  contactName?: string;
   userId?: string;
   automation?: string;
   body: string;
@@ -227,6 +264,7 @@ export interface QueueMessageInput {
   accountId?: string;
   threadId?: string;
   providerId?: string;
+  template?: WhatsAppTemplateRef;
 }
 
 /** Append a message to the CRM log. Call inside mutate(). */
@@ -237,6 +275,7 @@ export function queueMessage(d: DB, input: QueueMessageInput): IntegrationMessag
     direction: input.direction ?? "out",
     to: input.to,
     from: input.from,
+    contactName: input.contactName,
     userId: input.userId,
     automation: input.automation,
     body: String(input.body ?? "").slice(0, 4000),
@@ -244,6 +283,7 @@ export function queueMessage(d: DB, input: QueueMessageInput): IntegrationMessag
     accountId: input.accountId,
     threadId: input.threadId,
     providerId: input.providerId,
+    template: input.template,
     createdAt: Date.now(),
   };
   const list = (d.integrationMessages ??= []);
@@ -277,7 +317,8 @@ export function queueAutomation(
     ...vars,
   });
   if (!body) return null;
-  const msg = queueMessage(d, { channel: "whatsapp", to: digits, userId: user.id, automation: key, body });
+  const allVars = { name: user.name, first: user.name.split(" ")[0], brand: d.brand?.name ?? "", ...vars };
+  const msg = queueMessage(d, { channel: "whatsapp", to: digits, userId: user.id, automation: key, body, template: templateRef(a, allVars) });
   if (a.delayMinutes > 0) msg.sendAfter = msg.createdAt + a.delayMinutes * 60_000;
   a.lastRunAt = Date.now();
   a.sent = (a.sent ?? 0) + 1;

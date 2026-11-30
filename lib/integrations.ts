@@ -1,13 +1,15 @@
 import "server-only";
 import { createHmac, randomBytes } from "node:crypto";
 import { after } from "next/server";
-import { ensureIntegrations, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, storeUrl } from "./automation-core";
-import { ArthaError, arthaConfig, replySocial, sendWhatsAppText } from "./artha";
+import { ensureIntegrations, matchAutoReply, matchSocialRule, phoneDigits, queueAutomation, queueMessage, renderTemplate, storeUrl } from "./automation-core";
 import { safeEqual } from "./crypto";
 import { db, mutate } from "./db";
-import { rawIntegrations } from "./integration-settings";
+import { rawIntegrations, socialConfigured, whatsappConfigured } from "./integration-settings";
 import { sendMetaEvent, type MetaEventInput } from "./meta";
-import type { DB, IntegrationMessage } from "./types";
+import {
+  likeComment, metaErrorText, privateReply, publishPost, replyToComment, sendSocialMessage, sendWhatsAppTemplate, sendWhatsAppText, transientMetaError,
+} from "./meta-messaging";
+import type { DB, IntegrationMessage, SocialPost } from "./types";
 
 /* ---------------- Outbound delivery ---------------- */
 const STALE_CLAIM_MS = 120_000;
@@ -43,12 +45,11 @@ async function claimQueued(limit: number): Promise<{ claim: string; messages: In
   return { claim, messages: ids.map((id) => d.integrationMessages?.find((m) => m.id === id)).filter(Boolean) as IntegrationMessage[] };
 }
 
-/** Send every claimed WhatsApp message through Artha and update its status. */
+/** Send every claimed WhatsApp message through the Meta Cloud API and update its status. */
 export async function deliverQueuedMessages(limit = 20): Promise<{ sent: number; failed: number; pending: number }> {
   const settings = rawIntegrations();
   if (!settings.whatsapp.enabled) return { sent: 0, failed: 0, pending: 0 };
-  const cfg = arthaConfig();
-  if (!cfg.configured) return { sent: 0, failed: 0, pending: 0 };
+  if (!whatsappConfigured(settings)) return { sent: 0, failed: 0, pending: 0 };
   const { claim, messages: claimed } = await claimQueued(Math.min(50, Math.max(1, limit)));
   const ours = (d: DB, id: string) => {
     const x = d.integrationMessages?.find((y) => y.id === id);
@@ -64,7 +65,8 @@ export async function deliverQueuedMessages(limit = 20): Promise<{ sent: number;
     });
     if (!still) continue;
     try {
-      const res = await sendWhatsAppText(`${m.to}@c.us`, m.body, undefined, `crm-${m.id}`);
+      const to = String(m.to ?? "").replace(/\D/g, "");
+      const res = m.template ? await sendWhatsAppTemplate(to, m.template) : await sendWhatsAppText(to, m.body);
       await mutate((d) => {
         const x = ours(d, m.id);
         if (x) {
@@ -77,9 +79,9 @@ export async function deliverQueuedMessages(limit = 20): Promise<{ sent: number;
       });
       sent++;
     } catch (e) {
-      const error = e instanceof ArthaError ? e.message : "Could not send WhatsApp message";
-      // Timeouts, rate limits and 5xx are retried (the idempotency key makes that safe); others fail now.
-      const transient = !(e instanceof ArthaError) || e.status === 0 || e.status === 429 || e.status >= 500;
+      const error = metaErrorText(e);
+      // Only throttling and outages are retried; Meta rejected everything else for good.
+      const transient = transientMetaError(e);
       await mutate((d) => {
         const x = ours(d, m.id);
         if (x) {
@@ -105,174 +107,254 @@ export function deliverInBackground() {
   }
 }
 
-/* ---------------- Inbound webhook ---------------- */
+/* ---------------- Inbound webhook (Meta) ---------------- */
 export interface WebhookResult {
-  event: string;
-  inbound: boolean;
-  replyQueued: boolean;
-  note?: string;
+  inbound: number;
+  replies: number;
+  statuses: number;
+  comments: number;
 }
 
-const firstString = (values: unknown[]): string => {
-  for (const v of values) if (typeof v === "string" && v.trim()) return v.trim();
-  return "";
-};
-const firstBool = (values: unknown[]): boolean | undefined => {
-  for (const v of values) if (typeof v === "boolean") return v;
-  return undefined;
-};
-
-function parsePayload(body: unknown) {
-  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-  const data = (b.data && typeof b.data === "object" ? b.data : b.payload && typeof b.payload === "object" ? b.payload : b) as Record<string, unknown>;
-  const message = (data.message && typeof data.message === "object" ? data.message : data.msg && typeof data.msg === "object" ? data.msg : data) as Record<string, unknown>;
-  const inner = (message.message && typeof message.message === "object" ? message.message : {}) as Record<string, unknown>;
-  const event = firstString([b.event, b.type, b.eventType, b.name, data.event, data.type]);
-  const from = firstString([message.from, message.sender, message.chatId, message.author, data.from, data.sender, data.chatId]);
-  const text = firstString([message.body, message.text, message.content, inner.text, message.caption, data.body, data.text, data.comment]);
-  const id = firstString([message.id, message.messageId, data.id, data.messageId]);
-  const platform = firstString([data.platform, message.platform, b.platform]).toLowerCase();
-  const accountId = firstString([data.accountId, data.account_id, b.accountId]);
-  const threadId = firstString([data.threadId, data.thread_id, data.conversationId, b.threadId]);
-  const fromMe = firstBool([message.fromMe, message.from_me, data.fromMe]);
-  return { event, from, text, id, platform, accountId, threadId, fromMe, data, message };
-}
-
-/** Verify the Artha webhook token (?token=) or an HMAC signature when a secret is configured. */
-export function verifyWebhook(rawBody: string, headers: Headers, url: URL): boolean {
-  const secret = rawIntegrations().whatsapp.webhookSecret;
-  // Fail closed: without a configured secret anyone could forge inbound messages and auto-replies.
-  if (!secret) return false;
-  const token = url.searchParams.get("token");
-  if (token && safeEqual(token, secret)) return true;
-  const headerSecret = headers.get("x-artha-secret") || headers.get("x-webhook-secret");
-  if (headerSecret && safeEqual(headerSecret, secret)) return true;
-  const sig = headers.get("x-artha-signature") || headers.get("x-webhook-signature") || headers.get("x-hub-signature-256") || headers.get("x-signature");
-  if (!sig) return false;
+/** Meta signs every webhook POST with the app secret (X-Hub-Signature-256). Fails closed without a secret. */
+export function verifyMetaSignature(rawBody: string, header: string | null): boolean {
+  const secret = rawIntegrations().meta.appSecret;
+  if (!secret || !header) return false;
   const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-  return safeEqual(sig.replace(/^sha256=/i, "").trim(), expected);
+  return safeEqual(header.replace(/^sha256=/i, "").trim(), expected);
 }
 
-/** Log an inbound event, update the CRM profile and queue an auto-reply when a rule matches. */
-export async function processArthaWebhook(body: unknown): Promise<WebhookResult> {
-  const p = parsePayload(body);
-  const event = p.event || "unknown";
-  const social = /social/i.test(event);
+/** GET handshake Meta sends when the admin saves the Callback URL; returns the challenge or null. */
+export function verifyMetaChallenge(url: URL): string | null {
+  const token = rawIntegrations().meta.verifyToken;
+  if (!token || url.searchParams.get("hub.mode") !== "subscribe") return null;
+  return safeEqual(url.searchParams.get("hub.verify_token") ?? "", token) ? url.searchParams.get("hub.challenge") ?? "" : null;
+}
 
-  if (social) {
-    const channel = (["instagram", "facebook", "messenger", "telegram", "youtube"].includes(p.platform) ? p.platform : "system") as IntegrationMessage["channel"];
-    let replyQueued = false;
-    let inbound = false;
-    let repliedRecently = false;
-    await mutate((d) => {
-      const s = ensureIntegrations(d);
-      s.lastWebhookAt = Date.now();
-      const duplicate = !!p.id && (d.integrationMessages ?? []).some((m) => m.direction === "in" && m.providerId === p.id && m.channel === channel);
-      if (p.fromMe || duplicate) return;
-      if (p.text) {
-        queueMessage(d, { channel, direction: "in", from: p.accountId || p.from, body: p.text, status: "received", accountId: p.accountId, threadId: p.threadId, providerId: p.id });
-        inbound = true;
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
+const arr = (v: unknown): Obj[] => (Array.isArray(v) ? v.map(obj) : []);
+const txt = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+const DAY = 86_400_000;
+
+/** Social reply text: {username} plus the usual {{first}} / {{brand}} / {{link}}. */
+const socialText = (template: string, username: string) =>
+  renderTemplate(template.replace(/\{username\}/g, username), { username, name: username, first: username, brand: db().brand?.name ?? "", link: storeUrl("/") });
+
+export async function processMetaWebhook(body: unknown): Promise<WebhookResult> {
+  const b = obj(body);
+  const result: WebhookResult = { inbound: 0, replies: 0, statuses: 0, comments: 0 };
+  await mutate((d) => { ensureIntegrations(d).lastWebhookAt = Date.now(); });
+  for (const entry of arr(b.entry)) {
+    if (b.object === "whatsapp_business_account") {
+      for (const change of arr(entry.changes)) {
+        const v = obj(change.value);
+        const names = new Map(arr(v.contacts).map((c) => [txt(c.wa_id), txt(obj(c.profile).name)]));
+        for (const m of arr(v.messages)) {
+          const r = await handleWhatsAppInbound(m, names.get(txt(m.from)) ?? "");
+          if (r.inbound) result.inbound++;
+          if (r.reply) result.replies++;
+        }
+        for (const st of arr(v.statuses)) {
+          await handleWhatsAppStatus(st);
+          result.statuses++;
+        }
       }
-      // One auto-reply per thread per day, otherwise two bots can reply to each other forever.
-      const dayAgo = Date.now() - 86_400_000;
-      repliedRecently = !!p.threadId && (d.integrationMessages ?? []).some((m) => m.automation === "social_auto_reply" && m.threadId === p.threadId && m.createdAt >= dayAgo);
-    });
-    const s = rawIntegrations();
-    if (inbound && !repliedRecently && s.social.enabled && s.social.autoReply && p.text && p.accountId && p.threadId && ["instagram", "facebook"].includes(p.platform)) {
-      const reply = renderTemplate(s.social.defaultReply, { name: "", first: "", brand: db().brand?.name ?? "", link: storeUrl("/") });
-      if (reply) {
-        try {
-          await replySocial(p.accountId, p.threadId, reply);
-          await mutate((d) => {
-            queueMessage(d, { channel, direction: "out", to: p.threadId, body: reply, status: "sent", accountId: p.accountId, threadId: p.threadId, automation: "social_auto_reply" });
-          });
-          replyQueued = true;
-        } catch (e) {
-          console.error("[integrations] social auto-reply failed", e);
+    } else if (b.object === "page" || b.object === "instagram") {
+      const platform = b.object === "instagram" ? "instagram" : "facebook";
+      for (const ev of arr(entry.messaging)) {
+        const r = await handleSocialDm(platform, txt(entry.id), ev);
+        if (r.inbound) result.inbound++;
+        if (r.reply) result.replies++;
+      }
+      for (const change of arr(entry.changes)) {
+        const v = obj(change.value);
+        const from = obj(v.from);
+        if (platform === "instagram" && change.field === "comments") {
+          if (await handleComment("instagram", txt(v.id), txt(v.text), txt(from.id), txt(from.username))) result.comments++;
+        } else if (platform === "facebook" && change.field === "feed" && v.item === "comment" && v.verb === "add") {
+          if (await handleComment("facebook", txt(v.comment_id), txt(v.message), txt(from.id), txt(from.name))) result.comments++;
         }
       }
     }
-    return { event, inbound, replyQueued };
   }
+  if (result.replies) deliverInBackground();
+  return result;
+}
 
-  if (!/message\.(received|failed|ack|sent)/i.test(event)) {
-    await mutate((d) => { ensureIntegrations(d).lastWebhookAt = Date.now(); });
-    return { event, inbound: false, replyQueued: false };
+function waText(m: Obj): string {
+  switch (txt(m.type)) {
+    case "text": return txt(obj(m.text).body);
+    case "button": return txt(obj(m.button).text);
+    case "interactive": {
+      const i = obj(m.interactive);
+      return txt(obj(i.button_reply).title) || txt(obj(i.list_reply).title);
+    }
+    default: return txt(obj(m[txt(m.type)]).caption) || `[${txt(m.type) || "message"}]`;
   }
+}
 
-  if (/message\.(failed|ack|sent)/i.test(event) && !/received/i.test(event)) {
-    await mutate((d) => {
-      const m = (d.integrationMessages ?? []).find((x) => (p.id && (x.providerId === p.id || x.id === p.id)) || false);
-      if (m) {
-        if (/failed/i.test(event)) {
-          m.status = "failed";
-          m.error = firstString([p.data.error, p.data.reason, p.message.error]) || "Artha reported a delivery failure";
-        } else {
-          m.status = "sent";
-          m.sentAt = m.sentAt ?? Date.now();
-        }
-      }
-      ensureIntegrations(d).lastWebhookAt = Date.now();
-    });
-    return { event, inbound: false, replyQueued: false };
-  }
-
-  // Only 1:1 chats: groups, broadcasts, channels and unknown ids must not match a customer.
-  if (p.fromMe || !/^\+?\d+(@c\.us|@s\.whatsapp\.net)?$/i.test(p.from)) {
-    return { event, inbound: false, replyQueued: false, note: "Ignored group/self message" };
-  }
-
-  const digits = phoneDigits(p.from, rawIntegrations().whatsapp.defaultCountryCode);
+async function handleWhatsAppInbound(m: Obj, profileName: string): Promise<{ inbound: boolean; reply: boolean }> {
+  const digits = phoneDigits(txt(m.from), rawIntegrations().whatsapp.defaultCountryCode);
   // An empty number would match the first customer without a phone.
-  if (!digits) return { event, inbound: false, replyQueued: false, note: "Ignored message without a phone number" };
-  let inbound = false;
-  let replyQueued = false;
-
-  await mutate((d) => {
+  if (!digits) return { inbound: false, reply: false };
+  const id = txt(m.id);
+  const text = waText(m);
+  return mutate((d) => {
     const s = ensureIntegrations(d);
-    s.lastWebhookAt = Date.now();
-    const duplicate = !!p.id && (d.integrationMessages ?? []).some((m) => m.direction === "in" && m.providerId === p.id);
-    if (duplicate) return;
+    if (id && (d.integrationMessages ?? []).some((x) => x.direction === "in" && x.providerId === id)) return { inbound: false, reply: false };
     const user = d.users.find((u) => phoneDigits(u.phone, s.whatsapp.defaultCountryCode) === digits);
     if (user) {
       user.crm ??= { whatsappOptIn: true };
       user.crm.lastInboundAt = Date.now();
     }
-    if (p.text) {
-      queueMessage(d, {
-        channel: "whatsapp",
-        direction: "in",
-        from: digits,
-        userId: user?.id,
-        body: p.text,
-        status: "received",
-        providerId: p.id || undefined,
-      });
-      inbound = true;
-    }
-    if (!s.whatsapp.enabled || !s.whatsapp.autoReply || !p.text) return;
-    const rule = matchAutoReply(s.whatsapp.rules, p.text);
-    if (!rule) return;
+    queueMessage(d, { channel: "whatsapp", direction: "in", from: digits, contactName: profileName || user?.name, userId: user?.id, body: text, status: "received", providerId: id || undefined });
+    if (!s.whatsapp.enabled || !s.whatsapp.autoReply) return { inbound: true, reply: false };
+    const rule = matchAutoReply(s.whatsapp.rules, text);
+    if (!rule) return { inbound: true, reply: false };
     const automation = `auto_reply:${rule.id}`;
     if (rule.oncePerDay) {
-      const dayAgo = Date.now() - 86_400_000;
-      const already = (d.integrationMessages ?? []).some((m) =>
-        m.automation === automation && m.createdAt >= dayAgo && (m.userId ? m.userId === user?.id : m.to === digits),
-      );
-      if (already) return;
+      const dayAgo = Date.now() - DAY;
+      const already = (d.integrationMessages ?? []).some((x) => x.automation === automation && x.createdAt >= dayAgo && (x.userId ? x.userId === user?.id : x.to === digits));
+      if (already) return { inbound: true, reply: false };
     }
-    const reply = renderTemplate(rule.reply, {
-      name: user?.name ?? "",
-      first: user?.name.split(" ")[0] ?? "",
-      brand: d.brand?.name ?? "",
-      link: storeUrl("/"),
-    });
-    if (!reply) return;
-    queueMessage(d, { channel: "whatsapp", to: digits, userId: user?.id, automation, body: reply });
-    replyQueued = true;
+    const first = (user?.name || profileName).split(" ")[0] ?? "";
+    const reply = renderTemplate(rule.reply, { name: user?.name || profileName, first, brand: d.brand?.name ?? "", link: storeUrl("/") });
+    // The customer just wrote, so we are inside the 24-hour window: plain text is allowed.
+    if (reply) queueMessage(d, { channel: "whatsapp", to: digits, userId: user?.id, automation, body: reply });
+    return { inbound: true, reply: !!reply };
   });
+}
 
-  return { event, inbound, replyQueued };
+async function handleWhatsAppStatus(st: Obj) {
+  const id = txt(st.id);
+  const status = txt(st.status);
+  if (!id) return;
+  await mutate((d) => {
+    const m = (d.integrationMessages ?? []).find((x) => x.direction === "out" && x.providerId === id);
+    if (!m) return;
+    if (status === "failed") {
+      const err = arr(st.errors)[0] ?? {};
+      m.status = "failed";
+      m.error = (Number(err.code) === 131047
+        ? "Customer has not messaged you in 24 hours. Choose an approved WhatsApp template for this message."
+        : txt(obj(err.error_data).details) || txt(err.title) || txt(err.message) || "Meta reported a delivery failure").slice(0, 300);
+    } else if (["sent", "delivered", "read"].includes(status) && m.status !== "failed") {
+      m.status = "sent";
+      m.sentAt ??= Date.now();
+    }
+  });
+}
+
+async function handleSocialDm(platform: "instagram" | "facebook", accountId: string, ev: Obj): Promise<{ inbound: boolean; reply: boolean }> {
+  const s = rawIntegrations();
+  const sender = txt(obj(ev.sender).id);
+  const message = obj(ev.message);
+  const text = txt(message.text);
+  const mid = txt(message.mid);
+  // Echoes are our own outgoing messages; never treat them as customer messages.
+  if (!sender || message.is_echo === true || sender === s.social.pageId || sender === s.social.igUserId || !text) return { inbound: false, reply: false };
+  const stored = await mutate((d) => {
+    if (mid && (d.integrationMessages ?? []).some((x) => x.direction === "in" && x.providerId === mid)) return null;
+    queueMessage(d, { channel: platform, direction: "in", from: sender, body: text, status: "received", accountId, threadId: sender, providerId: mid || undefined });
+    // One automatic reply per chat per day, otherwise two bots can reply to each other forever.
+    const dayAgo = Date.now() - DAY;
+    return { repliedRecently: (d.integrationMessages ?? []).some((x) => x.direction === "out" && x.threadId === sender && !!x.automation && x.createdAt >= dayAgo) };
+  });
+  if (!stored) return { inbound: false, reply: false };
+  if (!s.social.enabled || stored.repliedRecently || !socialConfigured(s)) return { inbound: true, reply: false };
+  const rule = matchSocialRule(s.social.rules, platform, "dms", text);
+  const template = rule ? rule.replyTemplates[Math.floor(Math.random() * rule.replyTemplates.length)] : s.social.autoReply ? s.social.defaultReply : "";
+  const reply = template ? socialText(template, "") : "";
+  if (!reply) return { inbound: true, reply: false };
+  try {
+    const res = await sendSocialMessage(sender, reply);
+    await mutate((d) => {
+      const out = queueMessage(d, { channel: platform, direction: "out", to: sender, body: reply, status: "sent", accountId, threadId: sender, providerId: res.id, automation: rule ? `social_rule:${rule.id}` : "social_auto_reply" });
+      out.sentAt = Date.now();
+      if (rule) bumpRule(d, rule.id);
+    });
+    return { inbound: true, reply: true };
+  } catch (e) {
+    // Keep the failure visible in the CRM, not only in server logs.
+    await mutate((d) => {
+      const out = queueMessage(d, { channel: platform, direction: "out", to: sender, body: reply, status: "failed", accountId, threadId: sender, automation: rule ? `social_rule:${rule.id}` : "social_auto_reply" });
+      out.error = metaErrorText(e).slice(0, 300);
+    });
+    return { inbound: true, reply: false };
+  }
+}
+
+function bumpRule(d: DB, id: string) {
+  const r = ensureIntegrations(d).social.rules.find((x) => x.id === id);
+  if (r) r.triggerCount = (r.triggerCount ?? 0) + 1;
+}
+
+/** Comment → public reply, optional private DM and (Facebook) like, following the first matching rule. */
+async function handleComment(platform: "instagram" | "facebook", commentId: string, text: string, fromId: string, username: string): Promise<boolean> {
+  const s = rawIntegrations();
+  if (!commentId || !text || fromId === s.social.pageId || (!!s.social.igUserId && fromId === s.social.igUserId)) return false;
+  const fresh = await mutate((d) => {
+    if ((d.integrationMessages ?? []).some((x) => x.direction === "in" && x.providerId === commentId)) return false;
+    queueMessage(d, { channel: platform, direction: "in", from: fromId, contactName: username, body: text, status: "received", threadId: commentId, providerId: commentId, automation: "comment" });
+    return true;
+  });
+  if (!fresh || !s.social.enabled || !socialConfigured(s)) return fresh;
+  const rule = matchSocialRule(s.social.rules, platform, "comments", text);
+  if (!rule) return true;
+  const log: { body: string; error?: string; automation: string }[] = [];
+  const attempt = async (automation: string, body: string, fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      log.push({ automation, body });
+    } catch (e) {
+      log.push({ automation, body, error: metaErrorText(e) });
+    }
+  };
+  const reply = rule.replyTemplates.length ? socialText(rule.replyTemplates[Math.floor(Math.random() * rule.replyTemplates.length)], username) : "";
+  if (reply) await attempt(`comment_reply:${rule.id}`, reply, () => replyToComment(platform, commentId, reply));
+  const dm = rule.autoDm && rule.autoDmTemplate ? socialText(rule.autoDmTemplate, username) : "";
+  if (dm) await attempt(`comment_dm:${rule.id}`, dm, () => privateReply(commentId, dm));
+  // Instagram's API cannot like comments, so auto-like only acts on Facebook.
+  if (rule.autoLike && platform === "facebook") await attempt(`comment_like:${rule.id}`, "👍 Liked comment", () => likeComment(platform, commentId));
+  await mutate((d) => {
+    for (const l of log) {
+      const m = queueMessage(d, { channel: platform, direction: "out", to: fromId, body: l.body, status: l.error ? "failed" : "sent", threadId: commentId, automation: l.automation });
+      if (l.error) m.error = l.error;
+      else m.sentAt = Date.now();
+    }
+    bumpRule(d, rule.id);
+  });
+  return true;
+}
+
+/* ---------------- Scheduled posts ---------------- */
+/** Publish posts whose schedule time has passed. Claims each post first so two cron runs never double-post. */
+export async function publishDuePosts(): Promise<number> {
+  const due = await mutate((d) => {
+    const s = ensureIntegrations(d);
+    const now = Date.now();
+    const list = s.social.posts.filter((p) => (p.status === "scheduled" && (p.scheduledAt ?? 0) <= now) || (p.status === "publishing" && now - (p.scheduledAt ?? 0) > 15 * 60_000 && !p.providerId));
+    for (const p of list) p.status = "publishing";
+    return list.map((p) => ({ ...p }));
+  });
+  let n = 0;
+  for (const p of due) {
+    try {
+      const res = await publishPost(p.platform, p.caption, p.mediaUrl);
+      await setPost(p.id, { status: "published", publishedAt: Date.now(), providerId: res.id, error: undefined });
+      n++;
+    } catch (e) {
+      await setPost(p.id, { status: "failed", error: metaErrorText(e).slice(0, 300) });
+    }
+  }
+  return n;
+}
+
+export async function setPost(id: string, patch: Partial<SocialPost>) {
+  await mutate((d) => {
+    const p = ensureIntegrations(d).social.posts.find((x) => x.id === id);
+    if (p) Object.assign(p, patch);
+  });
 }
 
 /* ---------------- Scheduled jobs ---------------- */
@@ -280,7 +362,7 @@ export async function processArthaWebhook(body: unknown): Promise<WebhookResult>
 export async function queueAbandonedCarts(): Promise<number> {
   const s = rawIntegrations();
   const a = s.automations.find((x) => x.key === "abandoned_cart");
-  if (!a?.enabled || !s.whatsapp.enabled || !s.whatsapp.apiKey || !s.whatsapp.sessionId) return 0;
+  if (!a?.enabled || !s.whatsapp.enabled || !whatsappConfigured(s)) return 0;
   return mutate((d) => {
     if (!d.retention.abandonedCart.enabled) return 0;
     const cutoff = Date.now() - d.retention.abandonedCart.afterHours * 3_600_000;
@@ -307,7 +389,8 @@ export async function queueAbandonedCarts(): Promise<number> {
 export async function runIntegrationCron() {
   const abandoned = await queueAbandonedCarts();
   const delivery = await deliverQueuedMessages(50);
-  return { abandoned, ...delivery };
+  const posts = await publishDuePosts();
+  return { abandoned, ...delivery, posts };
 }
 
 /** Fire a Meta Purchase event without delaying the order response. */

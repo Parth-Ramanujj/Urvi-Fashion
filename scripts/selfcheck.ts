@@ -9,7 +9,7 @@ import { asciiDigits, hashPassword, verifyPassword, verifyPasswordAsync } from "
 import { applyAdminReset, buildBlankSeed, buildSeed } from "../lib/seed.ts";
 import { diff, fromSnapshot, snapshotOf, toRows, writePlan } from "../lib/store-diff.ts";
 import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "../lib/local-terms.ts";
-import { DEFAULT_AUTO_REPLY_RULES, ensureIntegrations, mergeIntegrationDefaults, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, whatsappChatId } from "../lib/automation-core.ts";
+import { DEFAULT_AUTO_REPLY_RULES, ensureIntegrations, mergeIntegrationDefaults, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, matchSocialRule, templateRef, whatsappChatId } from "../lib/automation-core.ts";
 
 const lines = [{ price: 500, mrp: 1000, qty: 2 }];
 let t = computeTotals(lines, "standard");
@@ -225,6 +225,29 @@ assert.ok(shopSearchTerms("Harij", "હારીજ").includes("kapda ni dukan h
   const d = buildSeed();
   const m = spendByUser(d);
   for (const u of d.users) assert.equal(m.get(u.id) ?? 0, lifetimeSpend(d, u.id));
+}
+
+// WhatsApp templates: params keep their {{1}}, {{2}} positions even when a value is empty
+{
+  const vars = { first: "Asha", orderRef: "" };
+  assert.equal(templateRef({}, vars), undefined);
+  assert.deepEqual(templateRef({ templateName: " order_update ", templateParams: "{{first}}, {{orderRef}}" }, vars), { name: "order_update", lang: "en", params: ["Asha", "-"] });
+  assert.deepEqual(templateRef({ templateName: "promo", templateLang: "hi" }, vars), { name: "promo", lang: "hi", params: [] });
+}
+
+// Social rules: platform, comment/DM scope, match type and disabled rules
+{
+  const base = { keywords: ["price", "rate"], replyTemplates: ["Hi"], autoLike: false, autoDm: false, createdAt: 0 };
+  const rules = [
+    { ...base, id: "off", name: "Off", platform: "all" as const, appliesTo: "both" as const, matchType: "contains" as const, enabled: false },
+    { ...base, id: "fb", name: "FB only", platform: "facebook" as const, appliesTo: "comments" as const, matchType: "contains" as const, enabled: true },
+    { ...base, id: "ig", name: "IG exact", platform: "instagram" as const, appliesTo: "both" as const, matchType: "exact" as const, enabled: true },
+  ];
+  assert.equal(matchSocialRule(rules, "facebook", "comments", "What is the PRICE?")?.id, "fb");
+  assert.equal(matchSocialRule(rules, "facebook", "dms", "price?"), undefined); // FB rule is comments-only
+  assert.equal(matchSocialRule(rules, "instagram", "dms", " Rate "), rules[2]);
+  assert.equal(matchSocialRule(rules, "instagram", "comments", "rate please"), undefined); // exact match only
+  assert.equal(matchSocialRule([{ ...rules[1], matchType: "all", platform: "all", appliesTo: "both" }], "instagram", "dms", "anything")?.id, "fb");
 }
 
 console.log("selfcheck: all passed");

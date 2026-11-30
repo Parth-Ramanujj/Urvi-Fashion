@@ -1,9 +1,9 @@
 import "server-only";
-import { ArthaError } from "@/lib/artha";
 import { phoneDigits } from "@/lib/automation-core";
 import { MetaError } from "@/lib/meta";
+import { metaErrorText } from "@/lib/meta-messaging";
 import { fail, str } from "@/lib/server-utils";
-import type { WhatsAppAutoReplyRule } from "@/lib/types";
+import type { WhatsAppAutoReplyRule, WhatsAppTemplateRef } from "@/lib/types";
 
 // Shared validation helpers for the CRM server actions ("use server" files may only export async functions).
 export const bool = (v: unknown) => v === true;
@@ -27,7 +27,7 @@ export async function external<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ArthaError || e instanceof MetaError) fail(e.message);
+    if (e instanceof MetaError) fail(metaErrorText(e));
     fail(e instanceof Error ? e.message : "The external service request failed");
   }
 }
@@ -49,6 +49,21 @@ export function cleanRules(input: unknown, current: WhatsAppAutoReplyRule[]): Wh
   if (new Set(rules.map((r) => r.id)).size !== rules.length) fail("Auto-reply rule ids must be unique");
   return rules;
 }
+
+/** Optional approved template chosen in a send form ({{1}}, {{2}}… filled from comma-separated placeholders). */
+export interface TemplateInput {
+  templateName?: string;
+  templateLang?: string;
+  templateParams?: string;
+}
+
+export const cleanTemplate = (t: TemplateInput | undefined): TemplateInput => ({
+  templateName: str(t?.templateName, 120) || undefined,
+  templateLang: str(t?.templateLang, 15) || undefined,
+  templateParams: str(t?.templateParams, 500) || undefined,
+});
+
+export type { WhatsAppTemplateRef };
 
 /** Unique 10-15 digit WhatsApp numbers from a pasted list (newline, comma, semicolon, pipe or tab separated), max 500. */
 export function parsePhoneList(raw: unknown, countryCode: string): string[] {

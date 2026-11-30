@@ -18,7 +18,8 @@ part 'crm_social.dart';
 part 'crm_ads.dart';
 part 'crm_settings.dart';
 
-/// CRM & WhatsApp (website Admin → CRM): leads, one inbox, automations, social, Meta ads and integration settings.
+/// CRM & WhatsApp (website Admin → CRM). Four simple places: Home, Customers, Inbox and More
+/// (automations, social, ads and settings open as their own pages).
 class AdminCrm extends StatefulWidget {
   const AdminCrm({super.key});
   @override
@@ -26,82 +27,159 @@ class AdminCrm extends StatefulWidget {
 }
 
 class _AdminCrmState extends State<AdminCrm> {
+  var _tab = 0;
   late Future<dynamic> _f = Api.get('admin/crm');
   void _reload() => setState(() { _f = Api.get('admin/crm'); });
 
-  static const _tabs = [
-    (Icons.dashboard_outlined, 'Overview'),
-    (Icons.people_outline, 'Leads & Customers'),
-    (Icons.chat_outlined, 'One Inbox'),
-    (Icons.bolt_outlined, 'Automations'),
-    (Icons.camera_alt_outlined, 'Social & AI Studio'),
-    (Icons.campaign_outlined, 'Ads'),
-    (Icons.settings_outlined, 'Settings'),
-  ];
+  static const _titles = ['CRM & WhatsApp', 'Customers', 'Inbox', 'More'];
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-        length: _tabs.length,
-        child: Scaffold(
-          appBar: AppBar(
-            title: const Text('CRM & WhatsApp'),
-            actions: [
-              IconButton(onPressed: _reload, icon: const Icon(Icons.refresh))
-            ],
-            bottom: TabBar(
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              tabs: [
-                for (final (icon, label) in _tabs)
-                  Tab(
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(icon, size: 18),
-                    const SizedBox(width: 6),
-                    Text(label),
-                  ])),
-              ],
-            ),
-          ),
-          body: Loader(
-            future: _f,
-            onRetry: _reload,
-            builder: (d) {
-              final errors = _l(d['errors']);
-              return Column(children: [
-                if (errors.isNotEmpty)
-                  Card(
-                    color: const Color(0xFFFFFBEB),
-                    margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                    child: ExpansionTile(
-                      dense: true,
-                      leading: const Icon(Icons.warning_amber_rounded,
-                          color: Color(0xFFD97706)),
-                      title: const Text('Some live data could not be loaded',
-                          style: TextStyle(fontSize: 13)),
-                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final e in errors.take(6))
-                          Text('• $e', style: const TextStyle(fontSize: 12)),
-                      ],
-                    ),
-                  ),
-                Expanded(
-                  child: TabBarView(children: [
-                    _Overview(d, _reload),
-                    _Customers(d, _reload),
-                    _Inbox(d, _reload),
-                    _Automations(d, _reload),
-                    _Social(d, _reload),
-                    _Ads(d, _reload),
-                    _Settings(d, _reload,
-                        key: ValueKey(d['settings']?['updatedAt'])),
-                  ]),
-                ),
-              ]);
-            },
-          ),
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Text(_titles[_tab]),
+          actions: [
+            IconButton(
+                tooltip: 'Refresh', onPressed: _reload, icon: const Icon(Icons.refresh))
+          ],
         ),
+        body: Loader(
+          future: _f,
+          onRetry: _reload,
+          builder: (d) {
+            final errors = _l(d['errors']);
+            return Column(children: [
+              if (errors.isNotEmpty && _tab == 0)
+                Card(
+                  color: const Color(0xFFFFFBEB),
+                  margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: ExpansionTile(
+                    dense: true,
+                    leading: const Icon(Icons.warning_amber_rounded, color: _amber),
+                    title: const Text('Some live data could not be loaded',
+                        style: TextStyle(fontSize: 13)),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final e in errors.take(6))
+                        Text('• $e', style: const TextStyle(fontSize: 12)),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: IndexedStack(index: _tab, children: [
+                  _Overview(d, _reload, (i) => setState(() => _tab = i)),
+                  _Customers(d, _reload),
+                  _Inbox(d, _reload),
+                  _More(d, _reload),
+                ]),
+              ),
+            ]);
+          },
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          destinations: const [
+            NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home),
+                label: 'Home'),
+            NavigationDestination(
+                icon: Icon(Icons.people_outline),
+                selectedIcon: Icon(Icons.people),
+                label: 'Customers'),
+            NavigationDestination(
+                icon: Icon(Icons.chat_bubble_outline),
+                selectedIcon: Icon(Icons.chat_bubble),
+                label: 'Inbox'),
+            NavigationDestination(
+                icon: Icon(Icons.grid_view_outlined),
+                selectedIcon: Icon(Icons.grid_view),
+                label: 'More'),
+          ],
+        ),
+      );
+}
+
+/// A CRM tool on its own page. Starts from the data already loaded; reloads only itself,
+/// and tells the CRM home to refresh when it closes if anything changed.
+class _CrmScreen extends StatefulWidget {
+  final String title;
+  final dynamic d;
+  final Widget Function(dynamic d, VoidCallback reload) body;
+  final VoidCallback onChanged;
+  const _CrmScreen(this.title, this.d, this.body, this.onChanged);
+  @override
+  State<_CrmScreen> createState() => _CrmScreenState();
+}
+
+class _CrmScreenState extends State<_CrmScreen> {
+  late Future<dynamic> _f = Future.value(widget.d);
+  void _reload() {
+    widget.onChanged();
+    setState(() { _f = Api.get('admin/crm'); });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.title)),
+        body: Loader(
+            future: _f, initial: widget.d, onRetry: _reload, builder: (d) => widget.body(d, _reload)),
+      );
+}
+
+typedef _Tool = (IconData, String, String, Widget Function(dynamic, VoidCallback));
+
+final List<_Tool> _tools = [
+  (Icons.bolt_outlined, 'Automations', 'Order updates, cart reminders and keyword auto-replies',
+      (d, r) => _Automations(d, r)),
+  (Icons.auto_awesome_outlined, 'Social & AI posts', 'Instagram / Facebook accounts, comment replies, posts',
+      (d, r) => _Social(d, r)),
+  (Icons.campaign_outlined, 'Meta Ads', 'Spend, clicks and paused campaigns',
+      (d, r) => _Ads(d, r)),
+  (Icons.settings_outlined, 'Settings & connection', 'Connect WhatsApp, Instagram, Facebook and webhook',
+      (d, r) => _Settings(d, r, key: ValueKey(d['settings']?['updatedAt']))),
+];
+
+void _openTool(BuildContext context, _Tool tool, dynamic d, VoidCallback reload) {
+  var changed = false;
+  push(context, _CrmScreen(tool.$2, d, tool.$4, () => changed = true))
+      .then((_) { if (changed) reload(); });
+}
+
+class _More extends StatelessWidget {
+  final dynamic d;
+  final VoidCallback reload;
+  const _More(this.d, this.reload);
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          for (final tool in _tools)
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                leading: _IconBubble(tool.$1, Theme.of(context).colorScheme.primary),
+                title: Text(tool.$2),
+                subtitle: Text(tool.$3),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openTool(context, tool, d, reload),
+              ),
+            ),
+        ],
+      );
+}
+
+class _IconBubble extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  const _IconBubble(this.icon, this.color);
+  @override
+  Widget build(BuildContext context) => CircleAvatar(
+        radius: 20,
+        backgroundColor: color.withValues(alpha: 0.12),
+        child: Icon(icon, size: 20, color: color),
       );
 }
 
@@ -247,6 +325,41 @@ Widget _kpiGrid(List<Widget> tiles) => Column(children: [
         ),
     ]);
 
+/// Optional approved WhatsApp template for a message form (Meta needs one outside the 24-hour window).
+class _Tpl {
+  final List templates;
+  String key; // "name|language", '' = plain text
+  final TextEditingController params;
+  _Tpl(dynamic d, [Map? init])
+      : templates = _l(d['templates']),
+        key = _s(init?['templateName']).isEmpty ? '' : '${init!['templateName']}|${_s(init['templateLang'])}',
+        params = TextEditingController(text: _s(init?['templateParams']));
+
+  Map? get _t => templates.cast<Map?>()
+      .firstWhere((t) => '${t?['name']}|${t?['language']}' == key, orElse: () => null);
+
+  Map<String, String> get payload => _t == null
+      ? {}
+      : {'templateName': _s(_t!['name']), 'templateLang': _s(_t!['language']), 'templateParams': params.text.trim()};
+
+  List<Widget> fields(BuildContext context, StateSetter set) => [
+        if (templates.isEmpty)
+          _empty(context, 'No approved templates — create one in WhatsApp Manager.')
+        else
+          _drop('Approved template', _t == null ? '' : key, {
+            '': 'None (plain text)',
+            for (final t in templates) '${t['name']}|${t['language']}': '${t['name']} · ${t['language']}',
+          }, (v) => set(() => key = v)),
+        if (_t != null) ...[
+          Text(_s(_t!['body']), style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 8),
+          AdminField(params, 'Template values',
+              help: 'Comma-separated, in order of {{1}}, {{2}}… e.g. {{first}}, {{orderRef}}'),
+        ],
+        _empty(context, "Needed when the customer hasn't messaged you in 24 hours (Meta rule)."),
+      ];
+}
+
 const _segments = {
   'new': 'New',
   'active': 'Active',
@@ -256,23 +369,21 @@ const _segments = {
   'never': 'Never ordered',
 };
 
-// ---- Overview ----
+// ---- Home ----
 
 class _Overview extends StatelessWidget {
   final dynamic d;
   final VoidCallback reload;
-  const _Overview(this.d, this.reload);
+  final ValueChanged<int> goTo;
+  const _Overview(this.d, this.reload, this.goTo);
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final settings = _m(d['settings']);
-    final wa = _m(settings['whatsapp']);
     final messages = _l(d['messages']);
     final customers = _l(d['customers']);
-    final sessions = _l(d['sessions']);
-    final webhooks = _l(d['webhooks']);
-    final meta = _m(d['meta']);
+    final wa = _m(_m(d['settings'])['whatsapp']);
+    final ready = wa['configured'] == true;
     final out = messages.where((m) => m['direction'] == 'out');
     final since = DateTime.now().millisecondsSinceEpoch - 30 * 86400000;
     final sent30 = out
@@ -282,117 +393,77 @@ class _Overview extends StatelessWidget {
         out.where((m) => m['status'] == 'queued' || m['status'] == 'sending').length;
     final failed = out.where((m) => m['status'] == 'failed').length;
     int lead(String l) => customers.where((c) => c['leadTemp'] == l).length;
-    final ready = sessions.cast<Map?>().firstWhere(
-        (s) => s?['status'] == 'ready',
-        orElse: () => null);
-    final wallet = _m(d['wallet']);
-    final metaSpend = _m(meta['insight'])['spend'];
-    final configured = meta['configured'] == true;
-    final sessionId = _s(wa['sessionId']);
-    final settingsLine = wa['configured'] == true
-        ? 'session ${sessionId.substring(0, sessionId.length < 8 ? sessionId.length : 8)}…'
-        : 'add API key + session';
-    void tab(int i) => DefaultTabController.of(context).animateTo(i);
-    Widget quick(IconData icon, String label, VoidCallback onTap) =>
-        ActionChip(avatar: Icon(icon, size: 16), label: Text(label), onPressed: onTap);
+    final optedIn = customers.where((c) => c['whatsappOptIn'] == true).length;
+    final settingsTool = _tools.last;
+
+    Widget action(IconData icon, String label, Color color, VoidCallback onTap) => Card(
+          margin: EdgeInsets.zero,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                _IconBubble(icon, color),
+                const SizedBox(width: 10),
+                Expanded(child: Text(label, style: t.titleSmall)),
+              ]),
+            ),
+          ),
+        );
 
     return _page(reload, [
+      Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        color: (ready ? _green : _amber).withValues(alpha: 0.08),
+        child: ListTile(
+          leading: Icon(ready ? Icons.check_circle : Icons.error_outline,
+              color: ready ? _green : _amber),
+          title: Text(ready ? 'WhatsApp connected' : 'WhatsApp not connected'),
+          subtitle: Text(ready ? _show(wa['displayPhone']) : 'Tap to connect'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _openTool(context, settingsTool, d, reload),
+        ),
+      ),
       _kpiGrid([
-        Kpi(Icons.chat_outlined, 'WhatsApp',
-            _s(ready?['status'] ?? (sessions.isEmpty ? 'not connected' : sessions.first['status'])),
-            sub: ready?['phone'] != null ? '+${'${ready!['phone']}'.replaceFirst('+', '')}' : settingsLine),
-        Kpi(Icons.people_outline, 'Leads (Hot / Warm / Cold)',
-            '${lead('hot')} / ${lead('warm')} / ${lead('cold')}',
-            sub: '${customers.length} total customers'),
-        Kpi(Icons.send_outlined, 'Messages sent · 30d', '$sent30',
-            sub: '$queued queued · $failed failed'),
-        Kpi(Icons.camera_alt_outlined, 'Social accounts',
-            '${_l(d['accounts']).length + _l(_m(settings['social'])['accounts']).length}',
-            sub: '${_l(d['rules']).length} auto-reply rules'),
-        Kpi(Icons.account_balance_wallet_outlined, 'Wallet',
-            _show(wallet['balance'] ?? wallet['balanceInr'] ?? wallet['amount']),
-            sub: 'Artha message wallet'),
-        Kpi(
-            Icons.campaign_outlined,
-            'Meta spend',
-            metaSpend != null
-                ? '₹$metaSpend'
-                : (configured ? '—' : 'not configured'),
-            sub: configured
-                ? '${_l(meta['campaigns']).length} campaigns'
-                : 'Add ads credentials in Settings'),
+        Kpi(Icons.local_fire_department_outlined, 'Hot leads', '${lead('hot')}',
+            sub: '${lead('warm')} warm · ${lead('cold')} cold', color: _leadColor['hot']),
+        Kpi(Icons.people_outline, 'Customers', '${customers.length}',
+            sub: '$optedIn on WhatsApp'),
+        Kpi(Icons.send_outlined, 'Sent · 30 days', '$sent30',
+            sub: queued > 0 ? '$queued waiting to send' : 'nothing waiting', color: _green),
+        Kpi(Icons.error_outline, 'Failed', '$failed',
+            sub: failed > 0 ? 'retry below' : 'all good', color: failed > 0 ? _red : _grey),
+      ]),
+      const SizedBox(height: 8),
+      Text('What do you want to do?', style: t.titleMedium),
+      const SizedBox(height: 10),
+      _kpiGrid([
+        action(Icons.send, 'Send WhatsApp', _green, () => _sendMenu(context, d, reload)),
+        action(Icons.chat_bubble_outline, 'Reply to chats', const Color(0xFF2563EB), () => goTo(2)),
+        action(Icons.people_outline, 'Find a customer', _amber, () => goTo(1)),
+        action(Icons.auto_awesome_outlined, 'Create a post', const Color(0xFFDB2777),
+            () => _openTool(context, _tools[1], d, reload)),
       ]),
       const SizedBox(height: 4),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        quick(Icons.inventory_2_outlined, 'New Stock WhatsApp', () => tab(1)),
-        quick(Icons.chat_outlined, 'One Inbox', () => tab(2)),
-        quick(Icons.auto_awesome_outlined, 'AI Content & IG', () => tab(4)),
-        quick(Icons.wifi_tethering, 'Test connection',
-            () => _run(context, 'testArthaConnection', [], reload,
-                (r) => '${r?['count']} Artha session${r?['count'] == 1 ? '' : 's'} found')),
-        quick(Icons.sync, 'Sync now',
-            () => _run(context, 'syncArthaNow', [], reload,
-                (r) => 'Synced: ${r?['accounts']} accounts · ${r?['rules']} rules · ${r?['threads']} chats')),
-        quick(Icons.webhook_outlined, 'Register webhook',
-            () => _run(context, 'registerArthaWebhook', [], reload, 'Webhook registered')),
-        quick(Icons.schedule, 'Run cron',
-            () => _run(context, 'runCronNow', [], reload,
-                (r) => 'Cron: ${r?['sent']} sent · ${r?['failed']} failed · ${r?['abandoned']} reminders queued')),
-      ]),
-      const SizedBox(height: 12),
-      Section(title: 'Sessions', children: [
-        if (sessions.isEmpty)
-          _empty(context, 'No sessions loaded. Check the API key in Settings.'),
-        for (final s in sessions)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            leading: Icon(Icons.circle,
-                size: 12, color: s['status'] == 'ready' ? _green : _amber),
-            title: Text(_s(s['name'] ?? s['id'])),
-            subtitle: Text(s['phone'] != null
-                ? '+${'${s['phone']}'.replaceFirst('+', '')}'
-                : _s(s['engineType'] ?? 'WhatsApp')),
-            trailing: Pill(_s(s['status'] ?? 'unknown'), _grey),
-          ),
-      ]),
-      Section(title: 'Webhooks', children: [
-        if (webhooks.isEmpty)
-          _empty(context,
-              'No webhook registered yet. Use “Register webhook” above (needs APP_URL).'),
-        for (final w in webhooks)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text(_s(w['url']), maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-                '${_l(w['events']).isEmpty ? 'all events' : _l(w['events']).join(', ')} · ${w['active'] == false ? 'inactive' : 'active'}'),
-          ),
-      ]),
       Section(
         title: 'Recent messages',
-        trailing: Text(
-            'Last ${messages.length < 8 ? messages.length : 8} of ${messages.length}',
-            style: t.labelSmall),
         children: [
           if (messages.isEmpty)
-            _empty(context,
-                'No CRM messages yet. Enable an automation or send a message.'),
-          for (final m in messages.take(8))
+            _empty(context, 'No messages yet. Send one or turn on an automation.'),
+          for (final m in messages.take(5))
             ListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: Text(_s(m['body']), maxLines: 2, overflow: TextOverflow.ellipsis),
+              title: Text(_s(m['body']), maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(
-                  '${m['channel']} · ${m['direction'] == 'in' ? 'from' : 'to'} ${_s(m['to'] ?? m['from']).isEmpty ? '—' : _s(m['to'] ?? m['from'])} · ${_ago(m['createdAt'])}'),
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                Pill(_s(m['status']), _msgColor(m['status'])),
-                if (m['status'] == 'failed')
-                  TextButton(
+                  '${m['direction'] == 'in' ? 'From' : 'To'} ${_s(m['to'] ?? m['from']).isEmpty ? '—' : _s(m['to'] ?? m['from'])} · ${_ago(m['createdAt'])}'),
+              trailing: m['status'] == 'failed'
+                  ? TextButton(
                       onPressed: () => _run(context, 'retryIntegrationMessage',
                           [m['id']], reload, 'Queued for retry'),
-                      child: const Text('Retry')),
-              ]),
+                      child: const Text('Retry'))
+                  : Pill(_s(m['status']), _msgColor(m['status'])),
             ),
         ],
       ),

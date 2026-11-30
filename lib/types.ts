@@ -245,6 +245,11 @@ export interface Automation {
   delayMinutes: number;
   /** Supports {{name}}, {{first}}, {{brand}}, {{orderRef}}, {{orderTotal}}, {{status}}, {{product}}, {{size}}, {{color}}, {{link}}. */
   template: string;
+  /** Approved Meta template used outside the 24-hour window; params fill {{1}}, {{2}}… in order. */
+  templateName?: string;
+  templateLang?: string;
+  /** Comma-separated placeholders, e.g. "{{first}}, {{orderRef}}". */
+  templateParams?: string;
   lastRunAt?: number;
   sent?: number;
 }
@@ -256,6 +261,8 @@ export interface IntegrationMessage {
   /** WhatsApp phone digits or social handle. */
   to?: string;
   from?: string;
+  /** WhatsApp profile name or social username of an inbound sender. */
+  contactName?: string;
   userId?: string;
   automation?: string;
   body: string;
@@ -273,6 +280,44 @@ export interface IntegrationMessage {
   attempts?: number;
   /** Not delivered before this time (automation delayMinutes). */
   sendAfter?: number;
+  /** Send as an approved WhatsApp template instead of free text. */
+  template?: WhatsAppTemplateRef;
+}
+
+export interface WhatsAppTemplateRef {
+  name: string;
+  lang: string;
+  params: string[];
+}
+
+/** Keyword rule for Instagram / Facebook comments and DMs (runs on the Meta webhook). */
+export interface SocialRule {
+  id: string;
+  name: string;
+  platform: "all" | "instagram" | "facebook";
+  appliesTo: "comments" | "dms" | "both";
+  matchType: "contains" | "exact" | "all";
+  keywords: string[];
+  replyTemplates: string[];
+  autoLike: boolean;
+  autoDm: boolean;
+  autoDmTemplate?: string;
+  enabled: boolean;
+  triggerCount?: number;
+  createdAt: number;
+}
+
+export interface SocialPost {
+  id: string;
+  platform: "instagram" | "facebook";
+  caption: string;
+  mediaUrl?: string;
+  status: "draft" | "scheduled" | "publishing" | "published" | "failed";
+  scheduledAt?: number;
+  publishedAt?: number;
+  providerId?: string;
+  error?: string;
+  createdAt: number;
 }
 
 export interface CrmProfile {
@@ -289,10 +334,14 @@ export interface CrmProfile {
 export interface IntegrationSettings {
   whatsapp: {
     enabled: boolean;
-    baseUrl: string;
-    apiKey: string;
-    sessionId: string;
-    webhookSecret: string;
+    /** Meta WhatsApp Cloud API: the admin's own number. */
+    phoneNumberId: string;
+    businessAccountId: string;
+    accessToken: string;
+    /** Filled by "Save & test". */
+    displayPhone?: string;
+    verifiedName?: string;
+    checkedAt?: number;
     autoReply: boolean;
     defaultCountryCode: string;
     rules: WhatsAppAutoReplyRule[];
@@ -301,11 +350,23 @@ export interface IntegrationSettings {
     enabled: boolean;
     autoReply: boolean;
     defaultReply: string;
-    /** Artha social account ids the admin wants to see first. */
-    accounts: string[];
+    /** The admin's own Facebook Page (Instagram is the business account linked to it). */
+    pageId: string;
+    pageToken: string;
+    /** Filled by "Save & test". */
+    pageName?: string;
+    igUserId?: string;
+    igUsername?: string;
+    checkedAt?: number;
+    rules: SocialRule[];
+    posts: SocialPost[];
   };
   meta: {
     enabled: boolean;
+    /** Meta app secret: verifies X-Hub-Signature-256 on the webhook. */
+    appSecret: string;
+    /** Random token the admin pastes into the Meta app's webhook settings. */
+    verifyToken: string;
     pixelId: string;
     capiToken: string;
     adsToken: string;
@@ -321,13 +382,16 @@ export interface IntegrationSettings {
 
 /** Sanitised settings sent to the admin UI (secrets never leave the server). */
 export interface IntegrationView {
-  whatsapp: Omit<IntegrationSettings["whatsapp"], "apiKey" | "webhookSecret"> & {
-    apiKeyMasked: string;
-    webhookSecretSet: boolean;
+  whatsapp: Omit<IntegrationSettings["whatsapp"], "accessToken"> & {
+    tokenMasked: string;
     configured: boolean;
   };
-  social: IntegrationSettings["social"];
-  meta: Omit<IntegrationSettings["meta"], "capiToken" | "adsToken"> & {
+  social: Omit<IntegrationSettings["social"], "pageToken" | "posts"> & {
+    pageTokenMasked: string;
+    configured: boolean;
+  };
+  meta: Omit<IntegrationSettings["meta"], "capiToken" | "adsToken" | "appSecret"> & {
+    appSecretSet: boolean;
     capiConfigured: boolean;
     adsConfigured: boolean;
   };

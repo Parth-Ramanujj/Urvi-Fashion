@@ -62,8 +62,9 @@ class _Automations extends StatelessWidget {
       Text('WhatsApp automations', style: Theme.of(context).textTheme.titleMedium),
       _empty(context, 'All automations are off by default — test one before enabling.'),
       for (final a in _l(settings['automations']))
-        _AutomationCard(a, reload,
-            key: ValueKey('${a['key']}${a['enabled']}${a['template']}${a['delayMinutes']}')),
+        _AutomationCard(a, d, reload,
+            key: ValueKey(
+                '${a['key']}${a['enabled']}${a['template']}${a['delayMinutes']}${a['templateName']}${a['templateParams']}')),
       const SizedBox(height: 8),
       Section(
         title: 'WhatsApp auto-reply rules',
@@ -128,8 +129,9 @@ class _Automations extends StatelessWidget {
 
 class _AutomationCard extends StatefulWidget {
   final Map a;
+  final dynamic d;
   final VoidCallback reload;
-  const _AutomationCard(this.a, this.reload, {super.key});
+  const _AutomationCard(this.a, this.d, this.reload, {super.key});
   @override
   State<_AutomationCard> createState() => _AutomationCardState();
 }
@@ -138,11 +140,13 @@ class _AutomationCardState extends State<_AutomationCard> {
   late bool _on = widget.a['enabled'] == true;
   late final _template = TextEditingController(text: _s(widget.a['template']));
   late final _delay = TextEditingController(text: _s(widget.a['delayMinutes'] ?? 0));
+  late final _tpl = _Tpl(widget.d, widget.a);
 
   @override
   void dispose() {
     _template.dispose();
     _delay.dispose();
+    _tpl.params.dispose();
     super.dispose();
   }
 
@@ -160,6 +164,7 @@ class _AutomationCardState extends State<_AutomationCard> {
         AdminField(_template, 'Template', lines: 3,
             help:
                 'Placeholders: {{first}}, {{name}}, {{brand}}, {{orderRef}}, {{orderTotal}}, {{status}}, {{product}}, {{size}}, {{color}}, {{link}}'),
+        ..._tpl.fields(context, setState),
         Row(children: [
           SizedBox(width: 130, child: AdminField(_delay, 'Delay (min)', number: true)),
           const Spacer(),
@@ -175,6 +180,9 @@ class _AutomationCardState extends State<_AutomationCard> {
                     'enabled': _on,
                     'delayMinutes': int.tryParse(_delay.text) ?? 0,
                     'template': _template.text,
+                    // blank values clear a previously chosen template
+                    'templateName': '', 'templateLang': '', 'templateParams': '',
+                    ..._tpl.payload,
                   }
                 ],
                 widget.reload,

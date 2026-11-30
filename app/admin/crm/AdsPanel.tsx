@@ -1,22 +1,16 @@
 "use client";
 import { useState } from "react";
-import { BarChart3, ExternalLink, Megaphone, Plus } from "lucide-react";
+import { BarChart3, ExternalLink, Plus } from "lucide-react";
 import { createMetaCampaignAction, testMetaConnection } from "@/lib/crm/meta-actions";
 import { useAct } from "../_ui";
 import type { CrmData } from "./types";
 
 const n = (v: unknown) => (typeof v === "number" ? v.toLocaleString("en-IN") : typeof v === "string" && v ? v : "—");
-const row = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
-const pick = (o: Record<string, unknown>, keys: string[]) => {
-  for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== "") return o[k];
-  return undefined;
-};
 
 export function AdsPanel({ data }: { data: CrmData }) {
   const [open, setOpen] = useState(false);
   const { pending, act } = useAct();
   const insight = data.meta.insight;
-  const ads = Array.isArray(data.waAds) ? data.waAds.map(row) : [];
   return (
     <div className="space-y-8">
       <section>
@@ -27,7 +21,7 @@ export function AdsPanel({ data }: { data: CrmData }) {
         {!data.meta.configured ? (
           <div className="card p-5 text-sm text-zinc-500">
             <p className="font-medium text-zinc-900 dark:text-white">Meta is not configured</p>
-            <p className="mt-1">Add the Pixel id, Conversions API token, ads token and ad account id in the Settings tab. The storefront starts sending Purchase events once tracking is enabled.</p>
+            <p className="mt-1">Add the Pixel id, Conversions API token, ads token and ad account id under Settings → Meta Pixel & Ads. The storefront starts sending Purchase events once tracking is enabled.</p>
           </div>
         ) : (
           <>
@@ -62,27 +56,6 @@ export function AdsPanel({ data }: { data: CrmData }) {
               )}
             </div>
           </>
-        )}
-      </section>
-
-      <section>
-        <h2 className="mb-1 text-lg font-semibold">Click-to-WhatsApp ads</h2>
-        <p className="mb-3 text-xs text-zinc-500">Conversations that started from WhatsApp ads, grouped by ad (from Artha).</p>
-        {ads.length === 0 ? <p className="card p-6 text-center text-sm text-zinc-500">No ad conversations found.</p> : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {ads.slice(0, 12).map((a, i) => {
-              const title = pick(a, ["adName", "name", "title", "ad_name", "campaignName"]);
-              const chats = pick(a, ["chats", "conversations", "leads", "count"]);
-              const spend = pick(a, ["spend", "cost", "amount"]);
-              return (
-                <div key={String(pick(a, ["id", "adId"]) ?? i)} className="card p-4">
-                  <div className="flex items-center gap-2 text-sm font-semibold"><Megaphone className="size-4 text-brand-500" />{title ? String(title) : `Ad ${i + 1}`}</div>
-                  <div className="mt-2 flex gap-4 text-xs text-zinc-500"><span>{chats !== undefined ? `${String(chats)} chats` : "—"}</span><span>{spend !== undefined ? `₹${String(spend)} spend` : "—"}</span></div>
-                  <details className="mt-2"><summary className="cursor-pointer text-[11px] text-zinc-400">Raw data</summary><pre className="mt-1 max-h-40 overflow-auto rounded-lg bg-zinc-50 p-2 text-[10px] dark:bg-zinc-800/60">{JSON.stringify(a, null, 1)}</pre></details>
-                </div>
-              );
-            })}
-          </div>
         )}
       </section>
 

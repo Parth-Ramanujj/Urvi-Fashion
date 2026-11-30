@@ -8,7 +8,7 @@ import { sendBulkNumbersWhatsApp, sendProductCampaignWhatsApp, sendSegmentWhatsA
 import { sendWhatsAppToCustomer, updateCrmProfile } from "@/lib/crm/whatsapp-actions";
 import { useAct } from "../_ui";
 import type { CrmCustomer, CrmData, LeadTemp } from "./types";
-import { LEAD_BADGE } from "./ui-utils";
+import { LEAD_BADGE, TemplatePicker, type TemplatePick } from "./ui-utils";
 
 export function CustomersView({ data }: { data: CrmData }) {
   const [q, setQ] = useState("");
@@ -29,6 +29,8 @@ export function CustomersView({ data }: { data: CrmData }) {
     return first ? `Hi {{first}}! ✨ New Stock Alert from {{brand}}:\n*${first.name}* now at ₹${first.price}!\nShop now: {{link}}` : "Hi {{first}}! ✨ New Stock just arrived at {{brand}}! Shop now: {{link}}";
   });
   const [prodConfirm, setProdConfirm] = useState(false);
+  const [tpl, setTpl] = useState<TemplatePick>({});
+  const picker = <TemplatePicker templates={data.templates} value={tpl} onChange={setTpl} />;
 
   const { pending, act } = useAct();
   const { toast } = useApp();
@@ -85,9 +87,9 @@ export function CustomersView({ data }: { data: CrmData }) {
           {["new", "active", "vip", "at_risk", "churned", "never"].map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
         </select>
         <button onClick={exportCsv} className="btn-ghost px-3 py-1.5 text-xs"><Download className="size-3.5" />Export CSV</button>
-        <button onClick={() => setUploadOpen(true)} className="btn-ghost px-3 py-1.5 text-xs"><Upload className="size-3.5" />Upload Numbers</button>
-        <button onClick={() => setProductCampOpen(true)} className="btn-primary px-3 py-1.5 text-xs"><Package className="size-3.5" />New Stock Alert</button>
-        <button onClick={() => setBroadcastOpen(true)} className="btn-brand px-3 py-1.5 text-xs"><Send className="size-3.5" />Segment WhatsApp</button>
+        <button onClick={() => { setUploadOpen(true); setTpl({}); }} className="btn-ghost px-3 py-1.5 text-xs"><Upload className="size-3.5" />Upload Numbers</button>
+        <button onClick={() => { setProductCampOpen(true); setTpl({}); }} className="btn-primary px-3 py-1.5 text-xs"><Package className="size-3.5" />New Stock Alert</button>
+        <button onClick={() => { setBroadcastOpen(true); setTpl({}); }} className="btn-brand px-3 py-1.5 text-xs"><Send className="size-3.5" />Segment WhatsApp</button>
       </div>
 
       <div className="card overflow-x-auto">
@@ -126,7 +128,7 @@ export function CustomersView({ data }: { data: CrmData }) {
                   </button>
                 </td>
                 <td className="p-3 text-right">
-                  <button disabled={pending || !c.phone} onClick={() => { setComposer(c); setText(""); }} className="btn-ghost px-3 py-1 text-xs"><MessageCircle className="size-3.5" />WhatsApp</button>
+                  <button disabled={pending || !c.phone} onClick={() => { setComposer(c); setText(""); setTpl({}); }} className="btn-ghost px-3 py-1 text-xs"><MessageCircle className="size-3.5" />WhatsApp</button>
                 </td>
               </tr>
             ))}
@@ -136,27 +138,29 @@ export function CustomersView({ data }: { data: CrmData }) {
       </div>
 
       <Modal open={!!composer} onClose={() => setComposer(null)} title={composer ? `WhatsApp · ${composer.name}` : "WhatsApp"}>
-        <form onSubmit={(e) => { e.preventDefault(); if (!composer) return; act(() => sendWhatsAppToCustomer(composer.id, text), "Message queued", () => { setComposer(null); setText(""); }); }} className="space-y-3">
-          <p className="text-xs text-zinc-500">Sends from your connected WhatsApp session. Use {"{{first}}"} or {"{{brand}}"} for personalisation.</p>
+        <form onSubmit={(e) => { e.preventDefault(); if (!composer) return; act(() => sendWhatsAppToCustomer(composer.id, text, tpl), "Message queued", () => { setComposer(null); setText(""); }); }} className="space-y-3">
+          <p className="text-xs text-zinc-500">Sends from your connected WhatsApp number. Use {"{{first}}"} or {"{{brand}}"} for personalisation.</p>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} maxLength={1200} className="input" placeholder={`Hi ${composer?.name.split(" ")[0] ?? "there"}! …`} required />
+          {picker}
           <button disabled={pending || !text.trim()} className="btn-brand w-full">{pending ? "Queueing…" : "Queue WhatsApp message"}</button>
         </form>
       </Modal>
 
       <Modal open={broadcastOpen} onClose={() => setBroadcastOpen(false)} title="WhatsApp campaign by segment" wide>
-        <form onSubmit={(e) => { e.preventDefault(); act(() => sendSegmentWhatsApp({ segment: b.segment as never, message: b.message, confirm: b.confirm }), undefined, (r) => { setBroadcastOpen(false); toast(`Queued for ${r.sent} customers`); }); }} className="space-y-3">
+        <form onSubmit={(e) => { e.preventDefault(); act(() => sendSegmentWhatsApp({ segment: b.segment as never, message: b.message, confirm: b.confirm, ...tpl }), undefined, (r) => { setBroadcastOpen(false); toast(`Queued for ${r.sent} customers`); }); }} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <label><span className="label">Segment</span><select value={b.segment} onChange={(e) => setB({ ...b, segment: e.target.value })} className="input">{["new", "active", "vip", "at_risk", "churned", "never"].map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}</select></label>
             <div className="rounded-2xl bg-zinc-50 p-3 text-xs text-zinc-500 dark:bg-zinc-800/50"><Sparkles className="mb-1 size-4 text-brand-500" />Only customers with a phone number and WhatsApp opt-in receive it. Max 500 per send.</div>
           </div>
           <label><span className="label">Message</span><textarea value={b.message} onChange={(e) => setB({ ...b, message: e.target.value })} rows={4} maxLength={1200} className="input" required /></label>
+          {picker}
           <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={b.confirm} onChange={(e) => setB({ ...b, confirm: e.target.checked })} className="mt-0.5" />I understand this sends a real WhatsApp message to every opted-in customer in this segment.</label>
           <button disabled={pending || !b.confirm} className="btn-brand w-full">{pending ? "Queueing…" : "Queue campaign"}</button>
         </form>
       </Modal>
 
       <Modal open={uploadOpen} onClose={() => setUploadOpen(false)} title="Upload / Paste Phone Numbers for WhatsApp" wide>
-        <form onSubmit={(e) => { e.preventDefault(); act(() => sendBulkNumbersWhatsApp(bulk), undefined, (r) => { setUploadOpen(false); setBulk({ ...bulk, numbers: "", confirm: false }); toast(`Queued for ${r.sent} numbers`); }); }} className="space-y-3">
+        <form onSubmit={(e) => { e.preventDefault(); act(() => sendBulkNumbersWhatsApp({ ...bulk, ...tpl }), undefined, (r) => { setUploadOpen(false); setBulk({ ...bulk, numbers: "", confirm: false }); toast(`Queued for ${r.sent} numbers`); }); }} className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="label">Phone numbers (one per line or comma separated)</span>
             <label className="btn-ghost cursor-pointer px-3 py-1 text-xs">
@@ -173,13 +177,14 @@ export function CustomersView({ data }: { data: CrmData }) {
           </div>
           <textarea value={bulk.numbers} onChange={(e) => setBulk({ ...bulk, numbers: e.target.value })} rows={4} className="input font-mono text-xs" placeholder={"9876543210\n9825012345"} required />
           <label className="block"><span className="label">Message</span><textarea value={bulk.message} onChange={(e) => setBulk({ ...bulk, message: e.target.value })} rows={4} maxLength={1500} className="input" required /></label>
+          {picker}
           <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={bulk.confirm} onChange={(e) => setBulk({ ...bulk, confirm: e.target.checked })} className="mt-0.5" />I understand this sends WhatsApp messages to all listed numbers.</label>
           <button disabled={pending || !bulk.confirm} className="btn-brand w-full">{pending ? "Queueing…" : "Send to Uploaded Numbers"}</button>
         </form>
       </Modal>
 
       <Modal open={productCampOpen} onClose={() => setProductCampOpen(false)} title="New Stock / Selected Product WhatsApp Campaign" wide>
-        <form onSubmit={(e) => { e.preventDefault(); act(() => sendProductCampaignWhatsApp({ productIds: selectedProdIds, audience: prodAudience, numbers: prodNumbers, message: prodMsg, confirm: prodConfirm }), undefined, (r) => { setProductCampOpen(false); setProdConfirm(false); toast(`Sent product alert to ${r.sent} recipients!`); }); }} className="space-y-3">
+        <form onSubmit={(e) => { e.preventDefault(); act(() => sendProductCampaignWhatsApp({ productIds: selectedProdIds, audience: prodAudience, numbers: prodNumbers, message: prodMsg, confirm: prodConfirm, ...tpl }), undefined, (r) => { setProductCampOpen(false); setProdConfirm(false); toast(`Sent product alert to ${r.sent} recipients!`); }); }} className="space-y-3">
           <div>
             <span className="label">Select products to promote</span>
             <div className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded-xl border border-zinc-200 p-2 dark:border-zinc-800">
@@ -207,6 +212,7 @@ export function CustomersView({ data }: { data: CrmData }) {
             <textarea value={prodNumbers} onChange={(e) => setProdNumbers(e.target.value)} rows={3} className="input font-mono text-xs" placeholder="Paste phone numbers (one per line or comma separated)" required />
           )}
           <label className="block"><span className="label">WhatsApp Message</span><textarea value={prodMsg} onChange={(e) => setProdMsg(e.target.value)} rows={4} maxLength={1500} className="input" required /></label>
+          {picker}
           <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={prodConfirm} onChange={(e) => setProdConfirm(e.target.checked)} className="mt-0.5" />Confirm sending this product alert via WhatsApp.</label>
           <button disabled={pending || !prodConfirm} className="btn-brand w-full">{pending ? "Queueing…" : "Launch Product WhatsApp Alert"}</button>
         </form>

@@ -65,7 +65,7 @@ export const metaAdsConfigured = () => {
 
 const sha256 = (v: string) => createHash("sha256").update(v.trim().toLowerCase()).digest("hex");
 
-async function graph<T>(path: string, init: { token: string; method?: "GET" | "POST"; query?: Record<string, string>; body?: unknown }): Promise<T> {
+export async function graph<T>(path: string, init: { token: string; method?: "GET" | "POST"; query?: Record<string, string>; body?: unknown }): Promise<T> {
   const c = metaConfig();
   const q = new URLSearchParams({ ...(init.query ?? {}), access_token: init.token });
   const url = `https://graph.facebook.com/${c.version}/${path.replace(/^\/+/, "")}?${q}`;

@@ -1,17 +1,16 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { segmentCustomers, SEGMENTS, type Segment } from "@/app/admin/retention/segments";
-import { arthaConfig } from "@/lib/artha";
 import { requireUser } from "@/lib/auth";
-import { phoneDigits, queueMessage, renderTemplate, storeUrl } from "@/lib/automation-core";
+import { phoneDigits, queueMessage, renderTemplate, storeUrl, templateRef } from "@/lib/automation-core";
 import { newId } from "@/lib/crypto";
 import { mutate } from "@/lib/db";
 import { deliverInBackground } from "@/lib/integrations";
-import { rawIntegrations } from "@/lib/integration-settings";
+import { rawIntegrations, whatsappConfigured } from "@/lib/integration-settings";
 import { fail, run, str } from "@/lib/server-utils";
-import { parsePhoneList } from "./shared";
+import { cleanTemplate, parsePhoneList, type TemplateInput } from "./shared";
 
-export async function sendSegmentWhatsApp(input: { segment: Segment; message: string; confirm: boolean }) {
+export async function sendSegmentWhatsApp(input: { segment: Segment; message: string; confirm: boolean } & TemplateInput) {
   return run(async () => {
     await requireUser("admin");
     if (!input.confirm) fail("Tick the confirmation box before sending");
@@ -19,7 +18,8 @@ export async function sendSegmentWhatsApp(input: { segment: Segment; message: st
     const message = str(input.message, 1200);
     if (message.length < 3) fail("Write a message");
     const s = rawIntegrations();
-    if (!arthaConfig().configured) fail("Add the Artha API key and session id first");
+    if (!whatsappConfigured(s)) fail("Connect WhatsApp first: CRM → Settings → Connect accounts");
+    const tpl = cleanTemplate(input);
     const sent = await mutate((d) => {
       const customers = segmentCustomers(d).filter((c) => c.segment === input.segment).slice(0, 500);
       let n = 0;
@@ -28,9 +28,10 @@ export async function sendSegmentWhatsApp(input: { segment: Segment; message: st
         if (u.crm?.whatsappOptIn === false) continue;
         const digits = phoneDigits(u.phone, s.whatsapp.defaultCountryCode);
         if (!digits) continue;
-        const body = renderTemplate(message, { name: u.name, first: u.name.split(" ")[0], brand: d.brand?.name ?? "", link: storeUrl("/shop") });
+        const vars = { name: u.name, first: u.name.split(" ")[0], brand: d.brand?.name ?? "", link: storeUrl("/shop") };
+        const body = renderTemplate(message, vars);
         if (!body) continue;
-        queueMessage(d, { channel: "whatsapp", to: digits, userId: u.id, body, automation: `segment:${input.segment}`, status: "queued" });
+        queueMessage(d, { channel: "whatsapp", to: digits, userId: u.id, body, automation: `segment:${input.segment}`, status: "queued", template: templateRef(tpl, vars) });
         d.notifications.push({ id: newId(), userId: u.id, title: "A message from us", body: body.slice(0, 240), href: "/shop", createdAt: Date.now(), readBy: [] });
         n++;
       }
@@ -45,20 +46,22 @@ export async function sendSegmentWhatsApp(input: { segment: Segment; message: st
   });
 }
 
-export async function sendBulkNumbersWhatsApp(input: { numbers: string; message: string; confirm: boolean }) {
+export async function sendBulkNumbersWhatsApp(input: { numbers: string; message: string; confirm: boolean } & TemplateInput) {
   return run(async () => {
     await requireUser("admin");
     if (!input.confirm) fail("Tick the confirmation box before sending");
     const message = str(input.message, 1500);
     if (message.length < 3) fail("Write a message");
     const s = rawIntegrations();
-    if (!arthaConfig().configured) fail("Add the Artha API key and session id first");
+    if (!whatsappConfigured(s)) fail("Connect WhatsApp first: CRM → Settings → Connect accounts");
+    const tpl = cleanTemplate(input);
     const unique = parsePhoneList(input.numbers, s.whatsapp.defaultCountryCode);
     if (!unique.length) fail("No valid 10-digit phone numbers found");
     const sent = await mutate((d) => {
-      const body = renderTemplate(message, { name: "Friend", first: "there", brand: d.brand?.name ?? "", link: storeUrl("/shop") });
+      const vars = { name: "Friend", first: "there", brand: d.brand?.name ?? "", link: storeUrl("/shop") };
+      const body = renderTemplate(message, vars);
       for (const digits of unique) {
-        queueMessage(d, { channel: "whatsapp", to: digits, body, automation: "bulk:upload", status: "queued" });
+        queueMessage(d, { channel: "whatsapp", to: digits, body, automation: "bulk:upload", status: "queued", template: templateRef(tpl, vars) });
       }
       d.campaigns.unshift({ id: newId(), title: "WhatsApp bulk list", body: message, href: "/shop", audience: `${unique.length} uploaded numbers`, sentAt: Date.now(), reach: unique.length });
       return unique.length;
@@ -75,14 +78,15 @@ export async function sendProductCampaignWhatsApp(input: {
   numbers?: string;
   message: string;
   confirm: boolean;
-}) {
+} & TemplateInput) {
   return run(async () => {
     await requireUser("admin");
     if (!input.confirm) fail("Tick the confirmation box before sending");
     const message = str(input.message, 1500);
     if (message.length < 3) fail("Write a message");
     const s = rawIntegrations();
-    if (!arthaConfig().configured) fail("Add the Artha API key and session id first");
+    if (!whatsappConfigured(s)) fail("Connect WhatsApp first: CRM → Settings → Connect accounts");
+    const tpl = cleanTemplate(input);
     const now = Date.now();
     const sent = await mutate((d) => {
       const firstProd = d.products.find((p) => input.productIds.includes(p.id));
@@ -90,8 +94,9 @@ export async function sendProductCampaignWhatsApp(input: {
       if (input.audience === "numbers") {
         const unique = parsePhoneList(input.numbers, s.whatsapp.defaultCountryCode);
         if (!unique.length) fail("No valid 10-digit phone numbers found");
-        const body = renderTemplate(message, { name: "Friend", first: "there", brand: d.brand?.name ?? "", link });
-        for (const digits of unique) queueMessage(d, { channel: "whatsapp", to: digits, body, automation: "product_campaign", status: "queued" });
+        const vars = { name: "Friend", first: "there", brand: d.brand?.name ?? "", link };
+        const body = renderTemplate(message, vars);
+        for (const digits of unique) queueMessage(d, { channel: "whatsapp", to: digits, body, automation: "product_campaign", status: "queued", template: templateRef(tpl, vars) });
         d.campaigns.unshift({ id: newId(), title: "New stock WhatsApp", body: message, href: firstProd ? `/product/${firstProd.slug}` : "/shop", audience: `${unique.length} uploaded numbers`, sentAt: now, reach: unique.length });
         return unique.length;
       }
@@ -114,8 +119,9 @@ export async function sendProductCampaignWhatsApp(input: {
         if (u.crm?.whatsappOptIn === false) continue;
         const digits = phoneDigits(u.phone, s.whatsapp.defaultCountryCode);
         if (!digits) continue;
-        const body = renderTemplate(message, { name: u.name, first: u.name.split(" ")[0], brand: d.brand?.name ?? "", link });
-        queueMessage(d, { channel: "whatsapp", to: digits, userId: u.id, body, automation: `product:${input.audience}`, status: "queued" });
+        const vars = { name: u.name, first: u.name.split(" ")[0], brand: d.brand?.name ?? "", link };
+        const body = renderTemplate(message, vars);
+        queueMessage(d, { channel: "whatsapp", to: digits, userId: u.id, body, automation: `product:${input.audience}`, status: "queued", template: templateRef(tpl, vars) });
         n++;
       }
       if (!n) fail("No reachable customers found for this audience");

@@ -5,8 +5,10 @@ import { Modal } from "@/components/ui";
 import { removeAutoReplyRule, saveAutoReplyRule, saveAutomation } from "@/lib/crm/settings-actions";
 import type { Automation, WhatsAppAutoReplyRule } from "@/lib/types";
 import { useAct } from "../_ui";
+import type { CrmTemplate } from "./types";
+import { TemplatePicker } from "./ui-utils";
 
-export function AutomationPanel({ automations, rules }: { automations: Automation[]; rules: WhatsAppAutoReplyRule[] }) {
+export function AutomationPanel({ automations, rules, templates }: { automations: Automation[]; rules: WhatsAppAutoReplyRule[]; templates: CrmTemplate[] }) {
   return (
     <div className="space-y-8">
       <section>
@@ -15,7 +17,7 @@ export function AutomationPanel({ automations, rules }: { automations: Automatio
           <p className="text-xs text-zinc-500">All automations are off by default — test one before enabling.</p>
         </div>
         <div className="grid gap-3 lg:grid-cols-2">
-          {automations.map((a) => <AutomationCard key={a.key} automation={a} />)}
+          {automations.map((a) => <AutomationCard key={a.key} automation={a} templates={templates} />)}
         </div>
       </section>
 
@@ -37,10 +39,11 @@ export function AutomationPanel({ automations, rules }: { automations: Automatio
   );
 }
 
-function AutomationCard({ automation }: { automation: Automation }) {
+function AutomationCard({ automation, templates }: { automation: Automation; templates: CrmTemplate[] }) {
   const [a, setA] = useState(automation);
   const { pending, act } = useAct();
-  const dirty = a.enabled !== automation.enabled || a.template !== automation.template || a.delayMinutes !== automation.delayMinutes;
+  const dirty = a.enabled !== automation.enabled || a.template !== automation.template || a.delayMinutes !== automation.delayMinutes
+    || (a.templateName ?? "") !== (automation.templateName ?? "") || (a.templateLang ?? "") !== (automation.templateLang ?? "") || (a.templateParams ?? "") !== (automation.templateParams ?? "");
   return (
     <div className="card p-4">
       <div className="flex items-start justify-between gap-3">
@@ -51,10 +54,11 @@ function AutomationCard({ automation }: { automation: Automation }) {
         <label className="flex cursor-pointer items-center gap-2 text-xs font-medium"><input type="checkbox" role="switch" checked={a.enabled} onChange={(e) => setA({ ...a, enabled: e.target.checked })} className="size-5 accent-brand-500" />{a.enabled ? "On" : "Off"}</label>
       </div>
       <label className="mt-3 block"><span className="label">Template</span><textarea value={a.template} onChange={(e) => setA({ ...a, template: e.target.value })} rows={3} maxLength={1500} className="input text-sm" /></label>
+      <div className="mt-2"><TemplatePicker templates={templates} value={a} onChange={(t) => setA({ ...a, ...t })} /></div>
       <div className="mt-2 flex items-end gap-2">
         <label className="w-28"><span className="label">Delay (min)</span><input type="number" min={0} max={10080} value={a.delayMinutes} onChange={(e) => setA({ ...a, delayMinutes: +e.target.value })} className="input py-1.5 text-sm" /></label>
         <p className="flex-1 text-[11px] text-zinc-500">Placeholders: {"{{first}}"}, {"{{name}}"}, {"{{brand}}"}, {"{{orderRef}}"}, {"{{orderTotal}}"}, {"{{status}}"}, {"{{product}}"}, {"{{size}}"}, {"{{color}}"}, {"{{link}}"}</p>
-        <button disabled={pending || !dirty} onClick={() => act(() => saveAutomation({ key: a.key, enabled: a.enabled, delayMinutes: a.delayMinutes, template: a.template }), "Automation saved")} className="btn-primary px-3 py-1.5 text-xs"><Save className="size-3.5" />Save</button>
+        <button disabled={pending || !dirty} onClick={() => act(() => saveAutomation({ key: a.key, enabled: a.enabled, delayMinutes: a.delayMinutes, template: a.template, templateName: a.templateName, templateLang: a.templateLang, templateParams: a.templateParams }), "Automation saved")} className="btn-primary px-3 py-1.5 text-xs"><Save className="size-3.5" />Save</button>
       </div>
     </div>
   );

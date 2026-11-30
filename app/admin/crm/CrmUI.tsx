@@ -45,7 +45,7 @@ export function CrmUI({ data }: { data: CrmData }) {
       {tab === "overview" && <Overview data={data} onTab={setTab} />}
       {tab === "customers" && <CustomersView data={data} />}
       {tab === "inbox" && <InboxView data={data} />}
-      {tab === "automations" && <AutomationPanel automations={settings.automations} rules={settings.whatsapp.rules} />}
+      {tab === "automations" && <AutomationPanel automations={settings.automations} rules={settings.whatsapp.rules} templates={data.templates} />}
       {tab === "social" && <SocialPanel data={data} />}
       {tab === "ads" && <AdsPanel data={data} />}
       {tab === "settings" && <SettingsPanel data={data} />}

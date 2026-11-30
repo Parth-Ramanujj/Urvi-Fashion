@@ -7,12 +7,13 @@ import { broadcastSocialMessages, replySocialMessage } from "@/lib/crm/social-ac
 import { sendWhatsAppChat } from "@/lib/crm/whatsapp-actions";
 import { useAct } from "../_ui";
 import type { CrmData } from "./types";
+import { ago } from "./ui-utils";
 
 export function InboxView({ data }: { data: CrmData }) {
   const [channelFilter, setChannelFilter] = useState<"all" | "whatsapp" | "instagram" | "facebook">("all");
   const [q, setQ] = useState("");
   const [wa, setWa] = useState<{ to: string; name: string } | null>(null);
-  const [social, setSocial] = useState<{ accountId: string; threadId: string; platform: "instagram" | "facebook"; name: string } | null>(null);
+  const [social, setSocial] = useState<{ accountId?: string; threadId: string; platform: "instagram" | "facebook"; name: string } | null>(null);
   const [text, setText] = useState("");
   const { pending, act } = useAct();
   const { toast } = useApp();
@@ -21,26 +22,30 @@ export function InboxView({ data }: { data: CrmData }) {
     ...data.conversations.map((c) => ({
       key: `wa-${c.id}`,
       channel: "whatsapp" as const,
-      name: c.contactName || c.phone || c.chatId || "Unknown",
-      preview: c.lastMessage || c.status || "—",
-      to: c.chatId || c.phone || "",
+      name: c.contactName || `+${c.phone}`,
+      preview: c.lastMessage || "—",
+      to: c.phone,
       accountId: "",
       threadId: "",
+      unread: c.unread,
+      updatedAt: c.updatedAt,
     })),
-    ...data.threads.map((t, i) => ({
-      key: `soc-${t.accountId ?? ""}-${t.threadId ?? t.id ?? i}`,
-      channel: (t.platform === "facebook" ? "facebook" : "instagram") as "instagram" | "facebook",
-      name: t.name || t.username || t.threadId || "Thread",
-      preview: t.lastMessage || t.platform || "—",
+    ...data.threads.map((t) => ({
+      key: `soc-${t.platform}-${t.threadId}`,
+      channel: t.platform,
+      name: t.name || t.threadId,
+      preview: t.lastMessage || "—",
       to: "",
       accountId: t.accountId ?? "",
-      threadId: t.threadId ?? t.id ?? "",
+      threadId: t.threadId,
+      unread: t.unread,
+      updatedAt: t.updatedAt,
     })),
   ].filter((item) => {
     if (channelFilter !== "all" && item.channel !== channelFilter) return false;
     if (q.trim() && !`${item.name} ${item.preview}`.toLowerCase().includes(q.trim().toLowerCase())) return false;
     return true;
-  });
+  }).sort((a, b) => b.updatedAt - a.updatedAt);
 
   return (
     <div className="space-y-4">
@@ -67,24 +72,25 @@ export function InboxView({ data }: { data: CrmData }) {
                 <li key={item.key} className="flex items-center gap-3 p-3.5">
                   <span className={`grid size-9 shrink-0 place-items-center rounded-full ${badgeTone}`}><Icon className="size-4" /></span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2"><p className="truncate text-sm font-medium">{item.name}</p><span className="badge bg-zinc-100 text-[10px] capitalize text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">{item.channel}</span></div>
-                    <p className="truncate text-xs text-zinc-500">{item.preview}</p>
+                    <div className="flex items-center gap-2"><p className="truncate text-sm font-medium">{item.name}</p><span className="badge bg-zinc-100 text-[10px] capitalize text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">{item.channel}</span>{item.unread > 0 && <span className="badge bg-brand-500 text-[10px] text-white">{item.unread} new</span>}</div>
+                    <p className="truncate text-xs text-zinc-500">{item.preview} · {ago(item.updatedAt)}</p>
                   </div>
                   {item.channel === "whatsapp" ? (
                     <button disabled={!item.to} onClick={() => { setWa({ to: item.to, name: item.name }); setText(""); }} className="btn-ghost px-3 py-1.5 text-xs">Reply</button>
                   ) : (
-                    <button disabled={!item.accountId || !item.threadId} onClick={() => { setSocial({ accountId: item.accountId, threadId: item.threadId, platform: item.channel, name: item.name }); setText(""); }} className="btn-ghost px-3 py-1.5 text-xs">Reply</button>
+                    <button disabled={!item.threadId} onClick={() => { setSocial({ accountId: item.accountId || undefined, threadId: item.threadId, platform: item.channel, name: item.name }); setText(""); }} className="btn-ghost px-3 py-1.5 text-xs">Reply</button>
                   )}
                 </li>
               );
             })}
           </ul>
         )}
+        <p className="border-t border-zinc-100 p-3 text-xs text-zinc-500 dark:border-zinc-800">Replies only work within 24 hours of the customer’s last message (Meta rule).</p>
       </section>
 
       <Modal open={!!wa} onClose={() => setWa(null)} title={`WhatsApp · ${wa?.name ?? ""}`}>
         <form onSubmit={(e) => { e.preventDefault(); if (!wa) return; act(() => sendWhatsAppChat(wa.to, text), "Message sent", () => { setWa(null); setText(""); }); }} className="space-y-3">
-          <p className="text-xs text-zinc-500">To: {wa?.to}</p>
+          <p className="text-xs text-zinc-500">To: +{wa?.to}</p>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} className="input" required placeholder="Write a reply…" />
           <button disabled={pending || !text.trim()} className="btn-brand w-full">{pending ? "Sending…" : "Send WhatsApp"}</button>
         </form>
@@ -100,7 +106,7 @@ export function InboxView({ data }: { data: CrmData }) {
 
       <div className="card p-4">
         <h2 className="mb-1 font-semibold">Broadcast to social inbox</h2>
-        <p className="mb-3 text-xs text-zinc-500">Message every Instagram or Facebook customer inside Meta’s 24-hour window.</p>
+        <p className="mb-3 text-xs text-zinc-500">Messages everyone who wrote to you on Instagram or Facebook in the last 24 hours (Meta rule).</p>
         <BroadcastForm onDone={(n) => toast(n)} />
       </div>
     </div>
@@ -113,7 +119,7 @@ function BroadcastForm({ onDone }: { onDone: (msg: string) => void }) {
   const [text, setText] = useState("");
   const [confirm, setConfirm] = useState(false);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); act(() => broadcastSocialMessages({ platform, text, confirm }), "Broadcast queued", () => { setText(""); setConfirm(false); onDone("Broadcast sent"); }); }} className="space-y-3">
+    <form onSubmit={(e) => { e.preventDefault(); act(() => broadcastSocialMessages({ platform, text, confirm }), undefined, (r) => { setText(""); setConfirm(false); onDone(`Broadcast: ${r.sent} sent · ${r.failed} failed`); }); }} className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <select value={platform} onChange={(e) => setPlatform(e.target.value as "instagram" | "facebook")} className="input w-auto py-1.5 text-sm"><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select>
         <input value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} placeholder="Diwali offer: 20% off today only!" className="input min-w-48 flex-1 py-1.5 text-sm" required />

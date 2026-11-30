@@ -1,77 +1,42 @@
 "use client";
 import { useRef, useState } from "react";
-import { Calendar, Camera, ExternalLink, ImagePlus, Plus, Send, Sparkles, ThumbsUp, Trash2, Upload, Wand2 } from "lucide-react";
+import { Calendar, Camera, ImagePlus, Pencil, Plus, Send, Sparkles, ThumbsUp, Trash2, Upload, Wand2 } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { useApp } from "@/components/Providers";
-import { publishSocialPost, quickConnectSocialAccount, removeArthaSocialRule, saveSocialRule, toggleArthaSocialRule, uploadPostMedia } from "@/lib/crm/social-actions";
+import { publishSocialPost, removeSocialPost, removeSocialRule, saveSocialRule, toggleSocialRule, uploadPostMedia } from "@/lib/crm/social-actions";
 import { useAct } from "../_ui";
 import type { CrmData, CrmProduct, CrmRule } from "./types";
+import { ago } from "./ui-utils";
 
 const platformIcon = (p?: string) => (p === "facebook" ? ThumbsUp : p === "instagram" ? Camera : Send);
 
 export function SocialPanel({ data }: { data: CrmData }) {
-  const [openRule, setOpenRule] = useState(false);
+  const [openRule, setOpenRule] = useState<CrmRule | "new" | null>(null);
   const [openPost, setOpenPost] = useState(false);
-  const [quickHandle, setQuickHandle] = useState("");
-  const [quickPlatform, setQuickPlatform] = useState<"instagram" | "facebook">("instagram");
   const { pending, act } = useAct();
-  const arthaSocialUrl = `${data.settings.whatsapp.baseUrl.replace(/\/+$/, "")}/social-automation`;
-  const quickAccounts = data.settings.social.accounts;
 
   return (
     <div className="space-y-8">
       <section className="card space-y-4 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">Easy social connect (Instagram & Facebook)</h2>
-            <p className="text-xs text-zinc-500">Connect your Instagram handle in seconds without manual Meta API setup, or link via Artha 1-click OAuth.</p>
-          </div>
-          <a href={arthaSocialUrl} target="_blank" rel="noreferrer" className="btn-primary px-3 py-1.5 text-xs">
-            <ExternalLink className="size-3.5" />1-Click Artha Instagram Connect
-          </a>
+        <div>
+          <h2 className="text-lg font-semibold">Connected accounts</h2>
+          <p className="text-xs text-zinc-500">Your own Facebook Page and the Instagram business account linked to it.</p>
         </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            act(() => quickConnectSocialAccount({ platform: quickPlatform, handle: quickHandle }), "Account linked!", () => setQuickHandle(""));
-          }}
-          className="flex flex-wrap items-center gap-2 rounded-xl bg-zinc-50 p-3 dark:bg-zinc-900/50"
-        >
-          <select value={quickPlatform} onChange={(e) => setQuickPlatform(e.target.value as "instagram" | "facebook")} className="input w-auto py-1.5 text-xs">
-            <option value="instagram">Instagram</option>
-            <option value="facebook">Facebook</option>
-          </select>
-          <input value={quickHandle} onChange={(e) => setQuickHandle(e.target.value)} placeholder="@your_shop_handle" className="input min-w-48 flex-1 py-1.5 text-xs" required />
-          <button disabled={pending} className="btn-brand px-3 py-1.5 text-xs">Quick Link Handle</button>
-        </form>
-
-        {(data.accounts.length > 0 || quickAccounts.length > 0) ? (
+        {data.accounts.length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {data.accounts.map((a) => {
               const Icon = platformIcon(a.platform);
               return (
                 <div key={a.id} className="card flex items-center gap-3 p-3.5">
                   <span className="grid size-9 place-items-center rounded-xl bg-pink-50 text-pink-600 dark:bg-pink-950/40 dark:text-pink-300"><Icon className="size-4" /></span>
-                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{a.accountName || a.username || a.id}</p><p className="text-xs capitalize text-zinc-500">{a.platform || "social"} · Artha API</p></div>
-                  <span className={`badge ${a.enabled === false ? "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"}`}>{a.enabled === false ? "off" : "live"}</span>
-                </div>
-              );
-            })}
-            {quickAccounts.map((acc) => {
-              const [plat, handle] = acc.includes(":") ? acc.split(":", 2) : ["instagram", acc];
-              const Icon = platformIcon(plat);
-              return (
-                <div key={acc} className="card flex items-center gap-3 p-3.5">
-                  <span className="grid size-9 place-items-center rounded-xl bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"><Icon className="size-4" /></span>
-                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">@{handle}</p><p className="text-xs capitalize text-zinc-500">{plat} · Quick linked</p></div>
-                  <span className="badge bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">linked</span>
+                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{a.username ? `@${a.username}` : a.accountName || a.id}</p><p className="text-xs capitalize text-zinc-500">{a.platform}</p></div>
+                  <span className="badge bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">live</span>
                 </div>
               );
             })}
           </div>
         ) : (
-          <p className="text-xs text-zinc-500">No accounts linked yet. Enter your @handle above or click 1-Click Artha Instagram Connect.</p>
+          <p className="text-xs text-zinc-500">No accounts connected yet. Add your Facebook Page ID and Page access token under Settings → Connect accounts.</p>
         )}
       </section>
 
@@ -91,21 +56,21 @@ export function SocialPanel({ data }: { data: CrmData }) {
                 matchType: "contains",
                 keywords: ["price", "pp", "rate", "link", "details"],
                 replyTemplates: ["Sent you the price & link in DM! Check your inbox ✨"],
-                autoLike: true,
+                autoLike: false,
                 autoDm: true,
-                autoDmTemplate: "Hi {username}! Thanks for commenting ❤️ Here is our collection link: {{link}}",
+                autoDmTemplate: "Thanks for commenting ❤️ Here is our collection link: {{link}}",
                 enabled: true,
               }), "Instagram comment auto-reply created")}
               className="btn-ghost px-3 py-1.5 text-xs"
             >
               + IG Comment Preset
             </button>
-            <button onClick={() => setOpenRule(true)} className="btn-primary px-3 py-1.5 text-xs"><Plus className="size-3.5" />New rule</button>
+            <button onClick={() => setOpenRule("new")} className="btn-primary px-3 py-1.5 text-xs"><Plus className="size-3.5" />New rule</button>
           </div>
         </div>
         {data.rules.length === 0 ? <p className="card p-6 text-center text-sm text-zinc-500">No social auto-reply rules yet. Click &ldquo;+ IG Comment Preset&rdquo; to add one in 1 click.</p> : (
           <div className="card divide-y divide-zinc-100 dark:divide-zinc-800">
-            {data.rules.map((r) => <SocialRuleRow key={r.id} rule={r} />)}
+            {data.rules.map((r) => <SocialRuleRow key={r.id} rule={r} onEdit={() => setOpenRule(r)} />)}
           </div>
         )}
       </section>
@@ -122,18 +87,22 @@ export function SocialPanel({ data }: { data: CrmData }) {
           <div className="card divide-y divide-zinc-100 dark:divide-zinc-800">
             {data.posts.slice(0, 20).map((p) => (
               <div key={p.id} className="flex flex-wrap items-center gap-2 p-3 text-sm">
-                <span className="badge bg-zinc-100 capitalize text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{p.platform || "post"}</span>
-                <p className="min-w-0 flex-1 truncate text-zinc-700 dark:text-zinc-300">{p.caption || "(no caption)"}</p>
-                <span className="text-xs text-zinc-500">{p.scheduledAt ? new Date(p.scheduledAt).toLocaleString("en-IN") : ""}</span>
-                <span className="badge bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{p.status || "draft"}</span>
+                <span className="badge bg-zinc-100 capitalize text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{p.platform}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-zinc-700 dark:text-zinc-300">{p.caption || "(no caption)"}</p>
+                  {p.error && <p className="truncate text-xs text-rose-600">{p.error}</p>}
+                </div>
+                <span className="text-xs text-zinc-500">{p.publishedAt ? `Published ${ago(p.publishedAt)}` : p.scheduledAt ? new Date(p.scheduledAt).toLocaleString("en-IN") : ""}</span>
+                <span className={`badge ${p.status === "published" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : p.status === "failed" ? "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300" : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"}`}>{p.status}</span>
+                <button disabled={pending} onClick={() => act(() => removeSocialPost(p.id), "Post removed")} className="btn-ghost px-2 py-1 text-xs text-rose-600" aria-label="Delete post"><Trash2 className="size-3.5" /></button>
               </div>
             ))}
           </div>
         )}
       </section>
 
-      <Modal open={openRule} onClose={() => setOpenRule(false)} title="New Instagram / Social auto-reply rule">
-        <SocialRuleForm onDone={() => setOpenRule(false)} />
+      <Modal open={!!openRule} onClose={() => setOpenRule(null)} title={openRule && openRule !== "new" ? "Edit auto-reply rule" : "New Instagram / Facebook auto-reply rule"}>
+        {openRule && <SocialRuleForm key={openRule === "new" ? "new" : openRule.id} rule={openRule === "new" ? undefined : openRule} onDone={() => setOpenRule(null)} />}
       </Modal>
       <Modal open={openPost} onClose={() => setOpenPost(false)} title="AI Content Studio & Schedule Post" wide>
         <PostForm products={data.products} brandName={data.settings.whatsapp ? "Our Store" : "Store"} onDone={() => setOpenPost(false)} />
@@ -142,38 +111,57 @@ export function SocialPanel({ data }: { data: CrmData }) {
   );
 }
 
-function SocialRuleRow({ rule }: { rule: CrmRule }) {
+function SocialRuleRow({ rule, onEdit }: { rule: CrmRule; onEdit: () => void }) {
   const { pending, act } = useAct();
   return (
     <div className="flex flex-wrap items-center gap-3 p-3">
-      <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" role="switch" checked={rule.enabled !== false} disabled={pending} onChange={(e) => act(() => toggleArthaSocialRule(rule.id, e.target.checked), e.target.checked ? "Rule enabled" : "Rule disabled")} className="size-5 accent-brand-500" /></label>
+      <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" role="switch" aria-label="Rule enabled" checked={rule.enabled} disabled={pending} onChange={(e) => act(() => toggleSocialRule(rule.id, e.target.checked), e.target.checked ? "Rule enabled" : "Rule disabled")} className="size-5 accent-brand-500" /></label>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{rule.name || rule.id} <span className="text-xs capitalize text-zinc-500">· {rule.platform || "all"}</span></p>
-        <p className="truncate text-xs text-zinc-500">{(rule.keywords ?? []).join(", ")} → {(rule.replyTemplates ?? [])[0] || "—"}</p>
+        <p className="text-sm font-medium">{rule.name} <span className="text-xs capitalize text-zinc-500">· {rule.platform} · {rule.appliesTo === "both" ? "comments & DMs" : rule.appliesTo}</span></p>
+        <p className="truncate text-xs text-zinc-500">{rule.matchType === "all" ? "Every message" : rule.keywords.join(", ")} → {rule.replyTemplates[0] || "—"}</p>
       </div>
-      <button disabled={pending} onClick={() => act(() => removeArthaSocialRule(rule.id), "Rule deleted")} className="btn-ghost px-2 py-1 text-xs text-rose-600"><Trash2 className="size-3.5" /></button>
+      <span className="text-xs text-zinc-500">{rule.triggerCount ?? 0} triggers</span>
+      <button disabled={pending} onClick={onEdit} className="btn-ghost px-2 py-1 text-xs" aria-label="Edit rule"><Pencil className="size-3.5" /></button>
+      <button disabled={pending} onClick={() => { if (confirm(`Delete rule “${rule.name}”?`)) act(() => removeSocialRule(rule.id), "Rule deleted"); }} className="btn-ghost px-2 py-1 text-xs text-rose-600" aria-label="Delete rule"><Trash2 className="size-3.5" /></button>
     </div>
   );
 }
 
-function SocialRuleForm({ onDone }: { onDone: () => void }) {
+function SocialRuleForm({ rule, onDone }: { rule?: CrmRule; onDone: () => void }) {
   const { pending, act } = useAct();
-  const [f, setF] = useState({ name: "", platform: "instagram", appliesTo: "both", keywords: "price, cost, how much, link", reply: "Hi {username}! We've sent you the details in DM ✨", autoLike: true, autoDm: true, autoDmTemplate: "Hi {username}! Here is the link: {{link}}", enabled: true });
+  const [f, setF] = useState({
+    name: rule?.name ?? "",
+    platform: rule?.platform ?? "instagram",
+    appliesTo: rule?.appliesTo ?? "both",
+    matchType: rule?.matchType ?? "contains",
+    keywords: rule ? rule.keywords.join(", ") : "price, cost, how much, link",
+    replies: rule ? rule.replyTemplates.join("\n") : "We've sent you the details in DM ✨",
+    autoLike: rule?.autoLike ?? false,
+    autoDm: rule?.autoDm ?? true,
+    autoDmTemplate: rule?.autoDmTemplate ?? "Here is the link: {{link}}",
+  });
+  const save = () => saveSocialRule({
+    id: rule?.id, name: f.name, platform: f.platform, appliesTo: f.appliesTo, matchType: f.matchType,
+    keywords: f.keywords.split(",").map((k) => k.trim()).filter(Boolean),
+    replyTemplates: f.replies.split("\n").map((r) => r.trim()).filter(Boolean),
+    autoLike: f.autoLike, autoDm: f.autoDm, autoDmTemplate: f.autoDmTemplate, enabled: rule?.enabled ?? true,
+  });
   return (
-    <form onSubmit={(e) => { e.preventDefault(); act(() => saveSocialRule({ name: f.name, platform: f.platform as never, appliesTo: f.appliesTo as never, keywords: f.keywords.split(",").map((k) => k.trim()).filter(Boolean), replyTemplates: [f.reply], autoLike: f.autoLike, autoDm: f.autoDm, autoDmTemplate: f.autoDmTemplate, enabled: f.enabled }), "Social rule created", onDone); }} className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-3">
+    <form onSubmit={(e) => { e.preventDefault(); act(save, rule ? "Rule updated" : "Social rule created", onDone); }} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <label><span className="label">Name</span><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className="input" required placeholder="Price question" /></label>
-        <label><span className="label">Platform</span><select value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value })} className="input"><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="all">All</option><option value="youtube">YouTube</option></select></label>
-        <label><span className="label">Applies to</span><select value={f.appliesTo} onChange={(e) => setF({ ...f, appliesTo: e.target.value })} className="input"><option value="both">Comments & DMs</option><option value="comments">Comments only</option><option value="dms">DMs only</option></select></label>
+        <label><span className="label">Platform</span><select value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value as CrmRule["platform"] })} className="input"><option value="all">All</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select></label>
+        <label><span className="label">Applies to</span><select value={f.appliesTo} onChange={(e) => setF({ ...f, appliesTo: e.target.value as CrmRule["appliesTo"] })} className="input"><option value="both">Comments & DMs</option><option value="comments">Comments only</option><option value="dms">DMs only</option></select></label>
+        <label><span className="label">Match</span><select value={f.matchType} onChange={(e) => setF({ ...f, matchType: e.target.value as CrmRule["matchType"] })} className="input"><option value="contains">Contains a keyword</option><option value="exact">Exact keyword</option><option value="all">Every message</option></select></label>
       </div>
-      <label className="block"><span className="label">Keywords (comma separated)</span><input value={f.keywords} onChange={(e) => setF({ ...f, keywords: e.target.value })} className="input" required /></label>
-      <label className="block"><span className="label">Auto-reply message</span><textarea value={f.reply} onChange={(e) => setF({ ...f, reply: e.target.value })} rows={2} className="input" required /></label>
-      <div className="flex flex-wrap gap-4 text-xs">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={f.autoLike} onChange={(e) => setF({ ...f, autoLike: e.target.checked })} />Auto-like comment</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={f.autoDm} onChange={(e) => setF({ ...f, autoDm: e.target.checked })} />Also send a DM</label>
+      {f.matchType !== "all" && <label className="block"><span className="label">Keywords (comma separated)</span><input value={f.keywords} onChange={(e) => setF({ ...f, keywords: e.target.value })} className="input" required /></label>}
+      <label className="block"><span className="label">Reply messages (one per line, picked at random)</span><textarea value={f.replies} onChange={(e) => setF({ ...f, replies: e.target.value })} rows={2} className="input" required /></label>
+      <div className="space-y-2 text-xs">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={f.autoDm} onChange={(e) => setF({ ...f, autoDm: e.target.checked })} />Also send a DM to people who comment</label>
+        <label className="flex items-start gap-2"><input type="checkbox" checked={f.autoLike} onChange={(e) => setF({ ...f, autoLike: e.target.checked })} className="mt-0.5" /><span>Auto-like comment<span className="block text-zinc-500">Facebook comments only — Instagram&apos;s API does not allow liking comments</span></span></label>
       </div>
-      {f.autoDm && <label className="block"><span className="label">DM template</span><textarea value={f.autoDmTemplate} onChange={(e) => setF({ ...f, autoDmTemplate: e.target.value })} rows={2} className="input" /></label>}
-      <button disabled={pending} className="btn-brand w-full">{pending ? "Creating…" : "Create rule"}</button>
+      {f.autoDm && <label className="block"><span className="label">DM text</span><textarea value={f.autoDmTemplate} onChange={(e) => setF({ ...f, autoDmTemplate: e.target.value })} rows={2} className="input" /></label>}
+      <button disabled={pending} className="btn-brand w-full">{pending ? "Saving…" : rule ? "Save rule" : "Create rule"}</button>
     </form>
   );
 }
@@ -182,7 +170,7 @@ function PostForm({ products, brandName, onDone }: { products: CrmProduct[]; bra
   const { pending, act } = useAct();
   const { toast } = useApp();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [f, setF] = useState({ platform: "instagram", caption: "", mediaUrl: "", scheduledAt: "", publishNow: false });
+  const [f, setF] = useState({ platform: "instagram" as "instagram" | "facebook", caption: "", mediaUrl: "", scheduledAt: "", publishNow: false });
   const [selectedProdId, setSelectedProdId] = useState(products[0]?.id ?? "");
   const [tone, setTone] = useState<"trendy" | "festive" | "minimal" | "gujarati">("trendy");
   const [generatingImg, setGeneratingImg] = useState(false);
@@ -267,7 +255,7 @@ function PostForm({ products, brandName, onDone }: { products: CrmProduct[]; bra
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); act(() => publishSocialPost({ platform: f.platform as never, caption: f.caption, mediaUrl: f.mediaUrl || undefined, scheduledAt: !f.publishNow && f.scheduledAt ? new Date(f.scheduledAt).toISOString() : undefined, publishNow: f.publishNow }), f.publishNow ? "Published!" : f.scheduledAt ? "Post scheduled!" : "Draft saved", onDone); }} className="space-y-4">
+    <form onSubmit={(e) => { e.preventDefault(); if (f.platform === "instagram" && !f.mediaUrl) { toast("Instagram posts need an image — upload or generate one", "err"); return; } act(() => publishSocialPost({ platform: f.platform, caption: f.caption, mediaUrl: f.mediaUrl || undefined, scheduledAt: !f.publishNow && f.scheduledAt ? new Date(f.scheduledAt).toISOString() : undefined, publishNow: f.publishNow }), f.publishNow ? "Published!" : f.scheduledAt ? "Post scheduled!" : "Draft saved", onDone); }} className="space-y-4">
       <div className="rounded-2xl border border-brand-200 bg-brand-50/40 p-3 dark:border-brand-900/40 dark:bg-brand-950/20">
         <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300"><Wand2 className="size-3.5" />AI Content & Poster Generator</p>
         <div className="grid gap-2 sm:grid-cols-3">
@@ -289,13 +277,13 @@ function PostForm({ products, brandName, onDone }: { products: CrmProduct[]; bra
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label><span className="label">Platform</span><select value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value })} className="input"><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="youtube">YouTube</option><option value="x">X</option><option value="linkedin">LinkedIn</option></select></label>
+        <label><span className="label">Platform</span><select value={f.platform} onChange={(e) => setF({ ...f, platform: e.target.value as "instagram" | "facebook" })} className="input"><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select></label>
         <label><span className="label flex items-center gap-1"><Calendar className="size-3" />Schedule date & time</span><input type="datetime-local" disabled={f.publishNow} value={f.scheduledAt} onChange={(e) => setF({ ...f, scheduledAt: e.target.value })} className="input" /></label>
       </div>
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={f.publishNow} onChange={(e) => setF({ ...f, publishNow: e.target.checked })} />Publish immediately (uncheck to schedule or save draft)</label>
       <label className="block"><span className="label">Caption</span><textarea value={f.caption} onChange={(e) => setF({ ...f, caption: e.target.value })} rows={4} maxLength={2200} className="input" required /></label>
       <div className="space-y-1.5">
-        <span className="label">Media URL (or upload / generate above)</span>
+        <span className="label">Image URL {f.platform === "instagram" ? "(required for Instagram)" : "(optional)"} — or upload / generate above</span>
         <div className="flex gap-2">
           <input value={f.mediaUrl} onChange={(e) => setF({ ...f, mediaUrl: e.target.value })} className="input flex-1" placeholder="https://…" />
           <label className="btn-ghost cursor-pointer px-3 text-xs">

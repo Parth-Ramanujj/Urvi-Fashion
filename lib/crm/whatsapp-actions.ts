@@ -1,27 +1,27 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { arthaConfig, sendWhatsAppText } from "@/lib/artha";
 import { requireUser } from "@/lib/auth";
-import { phoneDigits, queueMessage } from "@/lib/automation-core";
+import { phoneDigits, queueMessage, templateRef } from "@/lib/automation-core";
 import { newId } from "@/lib/crypto";
 import { mutate } from "@/lib/db";
 import { deliverInBackground } from "@/lib/integrations";
-import { rawIntegrations } from "@/lib/integration-settings";
+import { rawIntegrations, whatsappConfigured } from "@/lib/integration-settings";
+import { sendWhatsAppTemplate, sendWhatsAppText } from "@/lib/meta-messaging";
 import { fail, run, str } from "@/lib/server-utils";
-import { external } from "./shared";
+import { cleanTemplate, external, type TemplateInput } from "./shared";
 
 export async function sendWhatsAppChat(to: string, text: string) {
   return run(async () => {
     await requireUser("admin");
-    if (!arthaConfig().configured) fail("Add the Artha API key and session id first");
-    const raw = str(to, 120);
-    const chatId = raw.includes("@") ? raw : `${phoneDigits(raw, rawIntegrations().whatsapp.defaultCountryCode)}@c.us`;
-    if (!/^[0-9]{6,20}@(c|g)\.us$/i.test(chatId)) fail("Enter a valid phone number or WhatsApp chat id");
+    if (!whatsappConfigured(rawIntegrations())) fail("Connect WhatsApp first: CRM → Settings → Connect accounts");
+    const digits = phoneDigits(str(to, 120).replace(/@.*$/, ""), rawIntegrations().whatsapp.defaultCountryCode);
+    if (digits.length < 10 || digits.length > 15) fail("Enter a valid phone number");
     const body = str(text, 1200);
     if (!body) fail("Write a message to send");
-    const res = await external(() => sendWhatsAppText(chatId, body));
+    // Replies from the inbox: the customer wrote recently, so free text is inside the 24-hour window.
+    const res = await external(() => sendWhatsAppText(digits, body));
     await mutate((d) => {
-      const msg = queueMessage(d, { channel: "whatsapp", to: chatId.replace(/@c\.us$/i, ""), body, status: "sent", providerId: res.id });
+      const msg = queueMessage(d, { channel: "whatsapp", to: digits, body, status: "sent", providerId: res.id });
       msg.sentAt = Date.now();
     });
     revalidatePath("/admin/crm");
@@ -33,14 +33,14 @@ export async function sendWhatsAppTest(phone: string, text: string) {
   return run(async () => {
     await requireUser("admin");
     const s = rawIntegrations();
-    if (!arthaConfig().configured) fail("Add the Artha API key and session id first");
+    if (!whatsappConfigured(rawIntegrations())) fail("Connect WhatsApp first: CRM → Settings → Connect accounts");
     const digits = phoneDigits(phone, s.whatsapp.defaultCountryCode);
     if (digits.length < 10 || digits.length > 15) fail("Enter a valid phone number with country code");
     const body = str(text, 1000);
-    if (!body) fail("Write a message to send");
-    const res = await external(() => sendWhatsAppText(`${digits}@c.us`, body));
+    // Empty message = Meta's built-in hello_world template, which works even outside the 24-hour window.
+    const res = await external(() => (body ? sendWhatsAppText(digits, body) : sendWhatsAppTemplate(digits, { name: "hello_world", lang: "en_US", params: [] })));
     await mutate((d) => {
-      const msg = queueMessage(d, { channel: "whatsapp", to: digits, body, status: "sent", providerId: res.id });
+      const msg = queueMessage(d, { channel: "whatsapp", to: digits, body: body || "hello_world (test template)", status: "sent", providerId: res.id });
       msg.sentAt = Date.now();
     });
     revalidatePath("/admin/crm");
@@ -48,11 +48,11 @@ export async function sendWhatsAppTest(phone: string, text: string) {
   });
 }
 
-export async function sendWhatsAppToCustomer(userId: string, text: string) {
+export async function sendWhatsAppToCustomer(userId: string, text: string, template?: TemplateInput) {
   return run(async () => {
     await requireUser("admin");
     const s = rawIntegrations();
-    if (!arthaConfig().configured) fail("Add the Artha API key and session id first");
+    if (!whatsappConfigured(rawIntegrations())) fail("Connect WhatsApp first: CRM → Settings → Connect accounts");
     const body = str(text, 1200);
     if (body.length < 1) fail("Write a message to send");
     const queued = await mutate((d) => {
@@ -63,7 +63,8 @@ export async function sendWhatsAppToCustomer(userId: string, text: string) {
       if (digits.length < 10 || digits.length > 15) fail("This customer does not have a valid phone number");
       u!.crm ??= { whatsappOptIn: true };
       u!.crm.lastContactedAt = Date.now();
-      queueMessage(d, { channel: "whatsapp", to: digits, userId: u!.id, body, automation: "manual", status: "queued" });
+      const vars = { name: u!.name, first: u!.name.split(" ")[0], brand: d.brand?.name ?? "" };
+      queueMessage(d, { channel: "whatsapp", to: digits, userId: u!.id, body, automation: "manual", status: "queued", template: templateRef(cleanTemplate(template), vars) });
       return 1;
     });
     deliverInBackground();

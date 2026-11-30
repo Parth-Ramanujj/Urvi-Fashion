@@ -1,17 +1,10 @@
 part of 'crm.dart';
 
-/// Meta Ads insights + paused campaign creation, and click-to-WhatsApp ad conversations from Artha.
+/// Meta Ads insights + paused campaign creation.
 class _Ads extends StatelessWidget {
   final dynamic d;
   final VoidCallback reload;
   const _Ads(this.d, this.reload);
-
-  static dynamic _pick(Map o, List<String> keys) {
-    for (final k in keys) {
-      if (o[k] != null && o[k] != '') return o[k];
-    }
-    return null;
-  }
 
   Future<void> _newCampaign(BuildContext context) async {
     var objective = 'OUTCOME_SALES';
@@ -59,7 +52,6 @@ class _Ads extends StatelessWidget {
     final meta = _m(d['meta']);
     final insight = _m(meta['insight']);
     final campaigns = _l(meta['campaigns']);
-    final ads = _l(d['waAds']).map(_m).toList();
     String money(dynamic v) => v == null || v == '' ? '—' : '₹$v';
     return _page(reload, [
       Section(
@@ -72,7 +64,7 @@ class _Ads extends StatelessWidget {
               'Pixel + Conversions API + paused campaign creation. Nothing spends until you review it in Ads Manager.'),
           if (meta['configured'] != true)
             _empty(context,
-                'Meta is not configured. Add the Pixel id, Conversions API token, ads token and ad account id in the Settings tab.')
+                'Meta is not configured. Add the Pixel id, Conversions API token, ads token and ad account id in More → Settings & connection.')
           else ...[
             _kpiGrid([
               Kpi(Icons.currency_rupee, 'Spend', money(insight['spend'])),
@@ -101,23 +93,6 @@ class _Ads extends StatelessWidget {
           ],
         ],
       ),
-      Section(title: 'Click-to-WhatsApp ads', children: [
-        _empty(context, 'Conversations that started from WhatsApp ads, grouped by ad (from Artha).'),
-        if (ads.isEmpty) _empty(context, 'No ad conversations found.'),
-        for (final (i, a) in ads.take(12).indexed)
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            leading: const Icon(Icons.campaign_outlined),
-            title: Text(_s(_pick(a, ['adName', 'name', 'title', 'ad_name', 'campaignName']) ?? 'Ad ${i + 1}')),
-            subtitle: Text(
-                '${_pick(a, ['chats', 'conversations', 'leads', 'count']) == null ? '—' : '${_pick(a, ['chats', 'conversations', 'leads', 'count'])} chats'} · '
-                '${_pick(a, ['spend', 'cost', 'amount']) == null ? '—' : '₹${_pick(a, ['spend', 'cost', 'amount'])} spend'}'),
-            children: [
-              SelectableText(const JsonEncoder.withIndent(' ').convert(a),
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
-            ],
-          ),
-      ]),
     ]);
   }
 }

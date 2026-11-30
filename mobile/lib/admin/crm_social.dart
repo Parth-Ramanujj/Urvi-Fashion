@@ -6,76 +6,58 @@ IconData _platformIcon(String? p) => p == 'facebook'
         ? Icons.camera_alt_outlined
         : Icons.send_outlined;
 
-/// Social accounts, Instagram/Facebook auto-reply rules and the AI content studio / scheduled posts.
+Color _postColor(String? s) => switch (s) {
+      'published' => _green,
+      'failed' => _red,
+      'scheduled' || 'publishing' => _amber,
+      _ => _grey,
+    };
+
+/// Connected Instagram/Facebook accounts, keyword auto-reply rules and the AI content studio / scheduled posts.
 class _Social extends StatelessWidget {
   final dynamic d;
   final VoidCallback reload;
   const _Social(this.d, this.reload);
 
-  Future<void> _quickConnect(BuildContext context) async {
-    var platform = 'instagram';
-    final handle = TextEditingController();
+  /// New rule when [r] is null, otherwise edits it (same id).
+  Future<void> _ruleForm(BuildContext context, [Map? r]) async {
+    r ??= const {};
+    var platform = _s(r['platform'] ?? 'instagram'),
+        appliesTo = _s(r['appliesTo'] ?? 'both'),
+        matchType = _s(r['matchType'] ?? 'contains');
+    var autoLike = r['autoLike'] ?? true, autoDm = r['autoDm'] ?? true;
+    final name = TextEditingController(text: _s(r['name'])),
+        keywords = TextEditingController(
+            text: r.isEmpty ? 'price, cost, how much, link' : _l(r['keywords']).join(', ')),
+        reply = TextEditingController(
+            text: r.isEmpty
+                ? "Hi {username}! We've sent you the details in DM ✨"
+                : _l(r['replyTemplates']).join('\n')),
+        dm = TextEditingController(
+            text: r.isEmpty ? 'Hi {username}! Here is the link: {{link}}' : _s(r['autoDmTemplate']));
+    List<String> split(String s, Pattern p) =>
+        s.split(p).map((k) => k.trim()).where((k) => k.isNotEmpty).toList();
     if (!await _sheet(
             context,
-            'Quick link a social handle',
-            'Quick link handle',
-            (set) => [
-                  _drop('Platform', platform,
-                      const {'instagram': 'Instagram', 'facebook': 'Facebook'},
-                      (v) => set(() => platform = v)),
-                  AdminField(handle, '@your_shop_handle'),
-                ],
-            help: 'Connect your handle in seconds without manual Meta API setup.') ||
-        !context.mounted ||
-        handle.text.trim().isEmpty) {
-      return;
-    }
-    await _run(
-        context,
-        'quickConnectSocialAccount',
-        [
-          {'platform': platform, 'handle': handle.text.trim()}
-        ],
-        reload,
-        'Account linked!');
-  }
-
-  Future<void> _ruleForm(BuildContext context) async {
-    var platform = 'instagram', appliesTo = 'both', autoLike = true, autoDm = true;
-    final name = TextEditingController(),
-        keywords = TextEditingController(text: 'price, cost, how much, link'),
-        reply = TextEditingController(text: "Hi {username}! We've sent you the details in DM ✨"),
-        dm = TextEditingController(text: 'Hi {username}! Here is the link: {{link}}');
-    if (!await _sheet(
-            context,
-            'New Instagram / social auto-reply rule',
-            'Create rule',
+            r.isEmpty ? 'New auto-reply rule' : 'Edit auto-reply rule',
+            r.isEmpty ? 'Create rule' : 'Save rule',
             (set) => [
                   AdminField(name, 'Name (e.g. Price question)'),
-                  _drop(
-                      'Platform',
-                      platform,
-                      const {
-                        'instagram': 'Instagram',
-                        'facebook': 'Facebook',
-                        'all': 'All',
-                        'youtube': 'YouTube'
-                      },
+                  _drop('Platform', platform,
+                      const {'all': 'Instagram & Facebook', 'instagram': 'Instagram', 'facebook': 'Facebook'},
                       (v) => set(() => platform = v)),
-                  _drop(
-                      'Applies to',
-                      appliesTo,
-                      const {
-                        'both': 'Comments & DMs',
-                        'comments': 'Comments only',
-                        'dms': 'DMs only'
-                      },
+                  _drop('Applies to', appliesTo,
+                      const {'both': 'Comments & DMs', 'comments': 'Comments only', 'dms': 'DMs only'},
                       (v) => set(() => appliesTo = v)),
-                  AdminField(keywords, 'Keywords (comma separated)'),
-                  AdminField(reply, 'Auto-reply message', lines: 2),
-                  _check('Auto-like comment', autoLike, (v) => set(() => autoLike = v)),
-                  _check('Also send a DM', autoDm, (v) => set(() => autoDm = v)),
-                  if (autoDm) AdminField(dm, 'DM template', lines: 2),
+                  _drop('Match', matchType,
+                      const {'contains': 'Contains a keyword', 'exact': 'Exact keyword', 'all': 'Every message'},
+                      (v) => set(() => matchType = v)),
+                  if (matchType != 'all') AdminField(keywords, 'Keywords (comma separated)'),
+                  AdminField(reply, 'Replies (one per line, picked at random)', lines: 3),
+                  _check('Also send a DM', autoDm == true, (v) => set(() => autoDm = v)),
+                  if (autoDm == true) AdminField(dm, 'DM text', lines: 2),
+                  _check('Auto-like comment', autoLike == true, (v) => set(() => autoLike = v)),
+                  _empty(context, "Facebook comments only — Instagram's API doesn't allow liking comments."),
                 ]) ||
         !context.mounted ||
         name.text.trim().isEmpty) {
@@ -86,74 +68,49 @@ class _Social extends StatelessWidget {
         'saveSocialRule',
         [
           {
+            if (r['id'] != null) 'id': r['id'],
             'name': name.text.trim(),
             'platform': platform,
             'appliesTo': appliesTo,
-            'keywords': keywords.text
-                .split(',')
-                .map((k) => k.trim())
-                .where((k) => k.isNotEmpty)
-                .toList(),
-            'replyTemplates': [reply.text],
+            'matchType': matchType,
+            'keywords': split(keywords.text, ','),
+            'replyTemplates': split(reply.text, '\n'),
             'autoLike': autoLike,
             'autoDm': autoDm,
             'autoDmTemplate': dm.text,
-            'enabled': true,
+            'enabled': r['enabled'] ?? true,
           }
         ],
         reload,
-        'Social rule created');
+        r.isEmpty ? 'Rule created' : 'Rule saved');
   }
 
   @override
   Widget build(BuildContext context) {
-    final settings = _m(d['settings']);
-    final base = _s(_m(settings['whatsapp'])['baseUrl']).replaceAll(RegExp(r'/+$'), '');
     final accounts = _l(d['accounts']);
-    final quick = _l(_m(settings['social'])['accounts']);
     final rules = _l(d['rules']);
     final posts = _l(d['posts']);
     return _page(reload, [
-      Section(title: 'Easy social connect', children: [
-        _empty(context,
-            'Connect your Instagram handle in seconds, or link via Artha 1-click OAuth.'),
-        Wrap(spacing: 8, runSpacing: 8, children: [
+      Section(title: 'Connected accounts', children: [
+        if (accounts.isEmpty) ...[
+          _empty(context, 'No Facebook Page or Instagram account connected yet.'),
           FilledButton.tonalIcon(
-              onPressed: () => _quickConnect(context),
-              icon: const Icon(Icons.alternate_email),
-              label: const Text('Quick link handle')),
-          OutlinedButton.icon(
-              onPressed: () => openUrl(context, '$base/social-automation'),
-              icon: const Icon(Icons.open_in_new),
-              label: const Text('1-Click Artha Instagram Connect')),
-        ]),
-        const SizedBox(height: 8),
-        if (accounts.isEmpty && quick.isEmpty)
-          _empty(context,
-              'No accounts linked yet. Enter your @handle or use 1-Click Artha Instagram Connect.'),
+              onPressed: () => _openTool(context, _tools.last, d, reload),
+              icon: const Icon(Icons.link),
+              label: const Text('Connect in Settings')),
+        ],
         for (final a in accounts)
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Icon(_platformIcon(a['platform'])),
-            title: Text(_s(a['accountName'] ?? a['username'] ?? a['id'])),
-            subtitle: Text('${a['platform'] ?? 'social'} · Artha API'),
-            trailing: a['enabled'] == false ? const Pill('off', _grey) : const Pill('live', _green),
+            title: Text(a['platform'] == 'instagram'
+                ? '@${_s(a['username'] ?? a['accountName'] ?? a['id'])}'
+                : _s(a['accountName'] ?? a['id'])),
+            subtitle: Text(a['platform'] == 'instagram' ? 'Instagram' : 'Facebook Page'),
+            trailing: const Pill('connected', _green),
           ),
-        for (final acc in quick.map(_s))
-          Builder(builder: (_) {
-            final i = acc.indexOf(':');
-            final plat = i < 0 ? 'instagram' : acc.substring(0, i);
-            final handle = i < 0 ? acc : acc.substring(i + 1);
-            return ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(_platformIcon(plat)),
-              title: Text('@$handle'),
-              subtitle: Text('$plat · Quick linked'),
-              trailing: const Pill('linked', _green),
-            );
-          }),
       ]),
-      Section(title: 'Instagram comments & DM auto-reply', children: [
+      Section(title: 'Comments & DM auto-reply', children: [
         _empty(context,
             'Automatically reply to comments (e.g. “price”, “link”) and send a DM with your product link.'),
         Wrap(spacing: 8, children: [
@@ -169,7 +126,7 @@ class _Social extends StatelessWidget {
                     'matchType': 'contains',
                     'keywords': ['price', 'pp', 'rate', 'link', 'details'],
                     'replyTemplates': ['Sent you the price & link in DM! Check your inbox ✨'],
-                    'autoLike': true,
+                    'autoLike': false,
                     'autoDm': true,
                     'autoDmTemplate':
                         'Hi {username}! Thanks for commenting ❤️ Here is our collection link: {{link}}',
@@ -186,25 +143,27 @@ class _Social extends StatelessWidget {
               label: const Text('New rule')),
         ]),
         if (rules.isEmpty)
-          _empty(context, 'No social auto-reply rules yet. Tap “+ IG comment preset” to add one.'),
+          _empty(context, 'No auto-reply rules yet. Tap “+ IG comment preset” to add one.'),
         for (final r in rules)
           ListTile(
             contentPadding: EdgeInsets.zero,
+            onTap: () => _ruleForm(context, r),
             leading: Switch(
               value: r['enabled'] != false,
-              onChanged: (v) => _run(context, 'toggleArthaSocialRule', [r['id'], v], reload,
+              onChanged: (v) => _run(context, 'toggleSocialRule', [r['id'], v], reload,
                   v ? 'Rule enabled' : 'Rule disabled'),
             ),
             title: Text('${r['name'] ?? r['id']} · ${r['platform'] ?? 'all'}'),
             subtitle: Text(
-                '${_l(r['keywords']).join(', ')} → ${_l(r['replyTemplates']).isEmpty ? '—' : _l(r['replyTemplates']).first}',
+                '${r['matchType'] == 'all' ? 'every message' : _l(r['keywords']).join(', ')} → ${_l(r['replyTemplates']).isEmpty ? '—' : _l(r['replyTemplates']).first}'
+                ' · used ${r['triggerCount'] ?? 0}×',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis),
             trailing: IconButton(
               icon: const Icon(Icons.delete_outline),
               onPressed: () async {
                 if (await confirm(context, 'Delete this rule?') && context.mounted) {
-                  await _run(context, 'removeArthaSocialRule', [r['id']], reload, 'Rule deleted');
+                  await _run(context, 'removeSocialRule', [r['id']], reload, 'Rule deleted');
                 }
               },
             ),
@@ -233,10 +192,23 @@ class _Social extends StatelessWidget {
                   maxLines: 2, overflow: TextOverflow.ellipsis),
               subtitle: Text([
                 _s(p['platform'] ?? 'post'),
-                if (DateTime.tryParse(_s(p['scheduledAt'])) != null)
-                  fmtDateTime(DateTime.parse(_s(p['scheduledAt'])).millisecondsSinceEpoch),
-              ].join(' · ')),
-              trailing: Pill(_s(p['status'] ?? 'draft'), _grey),
+                if (p['publishedAt'] is num)
+                  'published ${fmtDateTime(p['publishedAt'])}'
+                else if (p['scheduledAt'] is num)
+                  'for ${fmtDateTime(p['scheduledAt'])}',
+                if (_s(p['error']).isNotEmpty) _s(p['error']),
+              ].join(' · '), maxLines: 3, overflow: TextOverflow.ellipsis),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                Pill(_s(p['status'] ?? 'draft'), _postColor(p['status'])),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    if (await confirm(context, 'Delete this post?') && context.mounted) {
+                      await _run(context, 'removeSocialPost', [p['id']], reload, 'Post deleted');
+                    }
+                  },
+                ),
+              ]),
             ),
         ],
       ),
@@ -366,6 +338,9 @@ class _PostFormState extends State<_PostForm> {
 
   Future<void> _submit() async {
     if (_caption.text.trim().isEmpty) return toast(context, 'Write a caption first');
+    if (_platform == 'instagram' && _media.text.trim().isEmpty) {
+      return toast(context, 'Instagram needs an image — upload or generate one');
+    }
     final ok = await _run(
         context,
         'publishSocialPost',
@@ -416,13 +391,7 @@ class _PostFormState extends State<_PostForm> {
           _drop(
               'Platform',
               _platform,
-              const {
-                'instagram': 'Instagram',
-                'facebook': 'Facebook',
-                'youtube': 'YouTube',
-                'x': 'X',
-                'linkedin': 'LinkedIn'
-              },
+              const {'instagram': 'Instagram (needs an image)', 'facebook': 'Facebook Page'},
               (v) => setState(() => _platform = v)),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

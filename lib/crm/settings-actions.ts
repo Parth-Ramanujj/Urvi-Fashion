@@ -1,20 +1,21 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { randomBytes } from "node:crypto";
-import { clearArthaCache, createWebhook, deleteWebhook, listSessions, socialAccounts, socialInbox, socialPosts, socialRules } from "@/lib/artha";
 import { requireUser } from "@/lib/auth";
 import { DEFAULT_AUTOMATION_DEFS, ensureIntegrations, mergeIntegrationDefaults } from "@/lib/automation-core";
 import { db, mutate } from "@/lib/db";
 import { runIntegrationCron } from "@/lib/integrations";
-import { appBaseUrl, integrationView, maskWebhookUrl, rawIntegrations } from "@/lib/integration-settings";
+import { integrationView, rawIntegrations } from "@/lib/integration-settings";
+import { listTemplates, testSocial, testWhatsApp } from "@/lib/meta-messaging";
 import { fail, run, str } from "@/lib/server-utils";
 import type { Automation, AutomationKey, IntegrationSettings, WhatsAppAutoReplyRule } from "@/lib/types";
 import { bool, cleanRules, external, int } from "./shared";
 
+/** Switches, Pixel/Ads and automations. Account connections have their own Save & test actions below. */
 export interface IntegrationSettingsInput {
-  whatsapp: Omit<IntegrationSettings["whatsapp"], "apiKey" | "webhookSecret"> & { apiKey?: string; webhookSecret?: string };
-  social: IntegrationSettings["social"];
-  meta: Omit<IntegrationSettings["meta"], "capiToken" | "adsToken"> & { capiToken?: string; adsToken?: string };
+  whatsapp: Pick<IntegrationSettings["whatsapp"], "enabled" | "autoReply" | "defaultCountryCode" | "rules">;
+  social: Pick<IntegrationSettings["social"], "enabled" | "autoReply" | "defaultReply">;
+  meta: Pick<IntegrationSettings["meta"], "enabled" | "pixelId" | "adAccountId" | "pageId" | "testEventCode"> & { capiToken?: string; adsToken?: string };
   automations: Automation[];
 }
 
@@ -24,24 +25,12 @@ export async function saveIntegrationSettings(input: IntegrationSettingsInput) {
     const current = rawIntegrations();
     // Keep secrets from stored values only; env stays a read-time fallback so key rotation works.
     const stored = mergeIntegrationDefaults(db().integrations);
-    const w = input.whatsapp;
-    const baseUrl = (str(w.baseUrl, 200) || current.whatsapp.baseUrl).replace(/\/+$/, "");
-    if (!/^https:\/\//i.test(baseUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(baseUrl)) {
-      fail("Artha base URL must be HTTPS (localhost HTTP is allowed for development)");
-    }
+    const w = input.whatsapp ?? current.whatsapp;
     const country = str(w.defaultCountryCode, 4).replace(/\D/g, "") || "91";
-    const newApiKey = str(w.apiKey, 400);
-    // The existing key must never be sent to a host the admin just typed in.
-    if (baseUrl !== current.whatsapp.baseUrl && current.whatsapp.apiKey && !newApiKey) fail("Re-enter the API key when changing the base URL");
-    const apiKey = newApiKey || stored.whatsapp.apiKey;
-    const webhookSecret = str(w.webhookSecret, 200) || stored.whatsapp.webhookSecret;
-    const sessionId = str(w.sessionId, 120);
-    if (sessionId && !/^[a-zA-Z0-9_-]{3,120}$/.test(sessionId)) fail("Session id looks invalid");
     const rules = cleanRules(w.rules, current.whatsapp.rules);
 
     const social = input.social ?? current.social;
     const defaultReply = str(social.defaultReply, 600) || current.social.defaultReply;
-    const accounts = (Array.isArray(social.accounts) ? social.accounts : []).map((a) => str(a, 120)).filter(Boolean).slice(0, 30);
 
     const m = input.meta ?? stored.meta;
     const pixelId = str(m.pixelId, 40).replace(/\D/g, "");
@@ -61,25 +50,21 @@ export async function saveIntegrationSettings(input: IntegrationSettingsInput) {
         enabled: fromInput ? bool(fromInput.enabled) : !!prev?.enabled,
         delayMinutes: int(fromInput?.delayMinutes ?? prev?.delayMinutes ?? def.delayMinutes, 0, 10_080, `${def.name} delay`),
         template,
+        templateName: fromInput ? str(fromInput.templateName, 120) || undefined : prev?.templateName,
+        templateLang: fromInput ? str(fromInput.templateLang, 15) || undefined : prev?.templateLang,
+        templateParams: fromInput ? str(fromInput.templateParams, 500) || undefined : prev?.templateParams,
         sent: prev?.sent,
         lastRunAt: prev?.lastRunAt,
       };
     });
 
     await mutate((d) => {
+      // Connection fields (tokens, ids, test results) are kept exactly as stored.
       d.integrations = {
-        whatsapp: {
-          enabled: bool(w.enabled),
-          baseUrl,
-          apiKey,
-          sessionId,
-          webhookSecret,
-          autoReply: bool(w.autoReply),
-          defaultCountryCode: country,
-          rules,
-        },
-        social: { enabled: bool(social.enabled), autoReply: bool(social.autoReply), defaultReply, accounts },
+        whatsapp: { ...stored.whatsapp, enabled: bool(w.enabled), autoReply: bool(w.autoReply), defaultCountryCode: country, rules },
+        social: { ...stored.social, enabled: bool(social.enabled), autoReply: bool(social.autoReply), defaultReply },
         meta: {
+          ...stored.meta,
           enabled: bool(m.enabled),
           pixelId,
           capiToken,
@@ -94,14 +79,16 @@ export async function saveIntegrationSettings(input: IntegrationSettingsInput) {
         updatedAt: Date.now(),
       };
     });
-    clearArthaCache();
     revalidatePath("/admin/crm");
     revalidatePath("/", "layout");
     return integrationView();
   });
 }
 
-export async function saveAutomation(input: { key: AutomationKey; enabled: boolean; delayMinutes: number; template: string }) {
+export async function saveAutomation(input: {
+  key: AutomationKey; enabled: boolean; delayMinutes: number; template: string;
+  templateName?: string; templateLang?: string; templateParams?: string;
+}) {
   return run(async () => {
     await requireUser("admin");
     if (!DEFAULT_AUTOMATION_DEFS.some((a) => a.key === input.key)) fail("Unknown automation");
@@ -115,6 +102,9 @@ export async function saveAutomation(input: { key: AutomationKey; enabled: boole
       a!.enabled = !!input.enabled;
       a!.template = template;
       a!.delayMinutes = delayMinutes;
+      a!.templateName = str(input.templateName, 120) || undefined;
+      a!.templateLang = str(input.templateLang, 15) || undefined;
+      a!.templateParams = str(input.templateParams, 500) || undefined;
       s.updatedAt = Date.now();
     });
     revalidatePath("/admin/crm");
@@ -152,67 +142,84 @@ export async function removeAutoReplyRule(id: string) {
   });
 }
 
-export async function testArthaConnection() {
+const metaId = (v: unknown, label: string) => {
+  const id = str(v, 40).replace(/\s/g, "");
+  if (!/^\d{5,30}$/.test(id)) fail(`${label} should be the number shown in Meta (digits only)`);
+  return id;
+};
+
+/** Save & test the admin's own WhatsApp Cloud API number. Nothing is saved unless Meta accepts the details. */
+export async function connectWhatsApp(input: { phoneNumberId: string; businessAccountId: string; accessToken?: string }) {
   return run(async () => {
     await requireUser("admin");
-    const sessions = await external(listSessions);
-    return {
-      count: sessions.length,
-      sessions: sessions.map((s) => ({ id: s.id, name: s.name, status: s.status, phone: s.phone, engineType: s.engineType })),
-    };
+    const stored = mergeIntegrationDefaults(db().integrations).whatsapp;
+    const phoneNumberId = metaId(input.phoneNumberId, "Phone number ID");
+    const businessAccountId = metaId(input.businessAccountId, "WhatsApp Business Account ID");
+    const accessToken = str(input.accessToken, 1000) || stored.accessToken;
+    if (!accessToken) fail("Paste the access token");
+    const info = await external(() => testWhatsApp({ phoneNumberId, businessAccountId, accessToken }));
+    await mutate((d) => {
+      const s = ensureIntegrations(d);
+      s.whatsapp = { ...s.whatsapp, phoneNumberId, businessAccountId, accessToken, displayPhone: info.displayPhone, verifiedName: info.verifiedName, checkedAt: Date.now() };
+      s.updatedAt = Date.now();
+    });
+    const templates = await listTemplates(true).catch(() => []);
+    revalidatePath("/admin/crm");
+    return { ...info, templates: templates.length };
   });
 }
 
-export async function syncArthaNow() {
+/** Save & test the admin's own Facebook Page (and the Instagram business account linked to it). */
+export async function connectSocial(input: { pageId: string; pageToken?: string }) {
   return run(async () => {
     await requireUser("admin");
-    clearArthaCache();
-    const results = await Promise.allSettled([listSessions(), socialAccounts(), socialRules(), socialPosts(), socialInbox()]);
-    const value = <T>(i: number): T[] => (results[i].status === "fulfilled" ? (results[i].value as T[]) : []);
-    const errors = results.flatMap((r) => (r.status === "rejected" ? [r.reason instanceof Error ? r.reason.message : "Request failed"] : []));
+    const stored = mergeIntegrationDefaults(db().integrations).social;
+    const pageId = metaId(input.pageId, "Facebook Page ID");
+    const pageToken = str(input.pageToken, 1000) || stored.pageToken;
+    if (!pageToken) fail("Paste the Page access token");
+    const info = await external(() => testSocial({ pageId, pageToken }));
     await mutate((d) => {
-      ensureIntegrations(d).lastSyncAt = Date.now();
+      const s = ensureIntegrations(d);
+      s.social = { ...s.social, pageId, pageToken, pageName: info.pageName, igUserId: info.igUserId || undefined, igUsername: info.igUsername || undefined, checkedAt: Date.now() };
+      s.updatedAt = Date.now();
     });
     revalidatePath("/admin/crm");
-    return {
-      sessions: value(0).length,
-      accounts: value(1).length,
-      rules: value(2).length,
-      posts: value(3).length,
-      threads: value(4).length,
-      errors,
-    };
+    return info;
   });
 }
 
-export async function registerArthaWebhook() {
+/** App secret for webhook signatures; also creates the verify token the first time. */
+export async function saveWebhookSettings(input: { appSecret?: string; newVerifyToken?: boolean }) {
   return run(async () => {
     await requireUser("admin");
-    const s = rawIntegrations();
-    if (!s.whatsapp.apiKey || !s.whatsapp.sessionId) fail("Add the Artha API key and session id first");
-    const base = appBaseUrl();
-    if (!base) fail("Set APP_URL to your public site URL before registering the webhook");
-    if (process.env.NODE_ENV === "production" && !/^https:\/\//i.test(base)) fail("APP_URL must be a public HTTPS URL in production");
-    const secret = s.whatsapp.webhookSecret || randomBytes(16).toString("hex");
-    if (!s.whatsapp.webhookSecret) {
-      await mutate((d) => {
-        ensureIntegrations(d).whatsapp.webhookSecret = secret;
-      });
-    }
-    const url = `${base}/api/integrations/artha/webhook?token=${encodeURIComponent(secret)}`;
-    const hook = await external(() => createWebhook({ url, secret }));
+    const appSecret = str(input.appSecret, 200);
+    if (appSecret && !/^[a-f0-9]{32}$/i.test(appSecret)) fail("App secret is a 32-character code from Meta app → App settings → Basic");
+    const view = await mutate((d) => {
+      const s = ensureIntegrations(d);
+      if (appSecret) s.meta.appSecret = appSecret;
+      if (input.newVerifyToken || !s.meta.verifyToken) s.meta.verifyToken = randomBytes(12).toString("hex");
+      s.updatedAt = Date.now();
+      return { verifyToken: s.meta.verifyToken, appSecretSet: !!s.meta.appSecret };
+    });
     revalidatePath("/admin/crm");
-    return { ...hook, url: maskWebhookUrl(hook.url ?? "") };
+    return view;
   });
 }
 
-export async function removeArthaWebhook(id: string) {
+export async function disconnectAccount(kind: "whatsapp" | "social") {
   return run(async () => {
     await requireUser("admin");
-    await external(() => deleteWebhook(str(id, 80)));
-    clearArthaCache();
+    await mutate((d) => {
+      const s = ensureIntegrations(d);
+      if (kind === "whatsapp") {
+        s.whatsapp = { ...s.whatsapp, phoneNumberId: "", businessAccountId: "", accessToken: "", displayPhone: undefined, verifiedName: undefined, checkedAt: undefined };
+      } else {
+        s.social = { ...s.social, pageId: "", pageToken: "", pageName: undefined, igUserId: undefined, igUsername: undefined, checkedAt: undefined };
+      }
+      s.updatedAt = Date.now();
+    });
     revalidatePath("/admin/crm");
-    return { deleted: true };
+    return { ok: true };
   });
 }
 

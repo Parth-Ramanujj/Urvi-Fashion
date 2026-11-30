@@ -1,42 +1,46 @@
 import "server-only";
-import {
-  arthaConfig,
-  conversations,
-  listSessions,
-  listWebhooks,
-  socialAccounts,
-  socialInbox,
-  socialPosts,
-  socialRules,
-  statsOverview,
-  waAds,
-  wallet,
-} from "@/lib/artha";
-import { db } from "@/lib/db";
-import { integrationView, maskWebhookUrl } from "@/lib/integration-settings";
+import { db, mutate } from "@/lib/db";
+import { ensureIntegrations } from "@/lib/automation-core";
+import { integrationView, rawIntegrations } from "@/lib/integration-settings";
 import { metaAdsConfigured, metaCampaigns, metaInsights } from "@/lib/meta";
+import { listTemplates, metaErrorText, type WaTemplate } from "@/lib/meta-messaging";
 import { unitPrice } from "@/lib/pricing";
+import type { IntegrationMessage } from "@/lib/types";
 import { segmentCustomers } from "../retention/segments";
-import type { CrmAccount, CrmConversation, CrmData, CrmPost, CrmRule, CrmThread, LeadTemp } from "./types";
+import type { CrmAccount, CrmConversation, CrmData, CrmThread, LeadTemp } from "./types";
 
-const asStrings = (v: unknown): string[] => {
-  if (Array.isArray(v)) return v.map((x) => String(x)).filter(Boolean);
-  if (typeof v === "string") {
-    try {
-      const parsed = JSON.parse(v) as unknown;
-      if (Array.isArray(parsed)) return parsed.map((x) => String(x)).filter(Boolean);
-    } catch {}
-    return v ? [v] : [];
+/** Group stored messages into chats (newest first). Inbound messages after our last reply count as unread. */
+function chats(list: IntegrationMessage[]) {
+  const wa = new Map<string, CrmConversation>();
+  const social = new Map<string, CrmThread>();
+  const repliedAt = new Map<string, number>();
+  // list is newest first, so the first message seen per chat is the latest one.
+  for (const m of list) {
+    if (m.automation === "comment" || m.automation?.startsWith("comment_")) continue;
+    if (m.channel === "whatsapp") {
+      const phone = (m.direction === "in" ? m.from : m.to) ?? "";
+      if (!phone) continue;
+      const c = wa.get(phone) ?? { id: phone, phone, lastMessage: m.body, updatedAt: m.createdAt, unread: 0, userId: m.userId };
+      c.contactName ??= m.contactName;
+      c.userId ??= m.userId;
+      if (m.direction === "out") repliedAt.set(phone, Math.max(repliedAt.get(phone) ?? 0, m.createdAt));
+      else if (m.createdAt > (repliedAt.get(phone) ?? 0)) c.unread++;
+      wa.set(phone, c);
+    } else if ((m.channel === "instagram" || m.channel === "facebook") && m.threadId) {
+      const key = `${m.channel}:${m.threadId}`;
+      const t = social.get(key) ?? { platform: m.channel, threadId: m.threadId, accountId: m.accountId, lastMessage: m.body, updatedAt: m.createdAt, unread: 0 };
+      t.name ??= m.contactName;
+      if (m.direction === "out") repliedAt.set(key, Math.max(repliedAt.get(key) ?? 0, m.createdAt));
+      else if (m.createdAt > (repliedAt.get(key) ?? 0)) t.unread++;
+      social.set(key, t);
+    }
   }
-  return [];
-};
-const text = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
-const val = <T,>(r: PromiseSettledResult<T>, fallback: T): T => (r.status === "fulfilled" ? r.value : fallback);
+  return { conversations: [...wa.values()].slice(0, 100), threads: [...social.values()].slice(0, 100) };
+}
 
 /** Everything the CRM admin shows (website page and app API). Secrets are masked by integrationView / maskWebhookUrl. Caller must check the admin role. */
 export async function crmData(): Promise<CrmData> {
   const d = db();
-  const settings = integrationView();
   const rows = segmentCustomers(d);
   const now = Date.now();
   const autoLead = (c: (typeof rows)[number]): LeadTemp => {
@@ -88,81 +92,31 @@ export async function crmData(): Promise<CrmData> {
   const messages = (d.integrationMessages ?? []).slice(0, 100);
   const errors: string[] = [];
 
-  let sessions: CrmData["sessions"] = [];
-  let webhooks: CrmData["webhooks"] = [];
-  let accounts: CrmAccount[] = [];
-  let rules: CrmRule[] = [];
-  let posts: CrmPost[] = [];
-  let threads: CrmThread[] = [];
-  let conversationRows: CrmConversation[] = [];
-  let stats: unknown = null;
-  let walletData: unknown = null;
-  let adsData: unknown = null;
-
-  if (arthaConfig().configured) {
-    const labels = ["Sessions", "Webhooks", "Social accounts", "Social rules", "Posts", "Social inbox", "Conversations", "Stats", "Wallet", "WhatsApp ads"];
-    const results = await Promise.allSettled([
-      listSessions(),
-      listWebhooks(),
-      socialAccounts(),
-      socialRules(),
-      socialPosts(),
-      socialInbox(),
-      conversations(30),
-      statsOverview(),
-      wallet(),
-      waAds(),
-    ]);
-    results.forEach((r, i) => { if (r.status === "rejected") errors.push(`${labels[i]}: ${r.reason instanceof Error ? r.reason.message : "failed"}`); });
-
-    sessions = val(results[0], []).map((s) => ({ id: s.id, name: s.name, status: s.status, phone: s.phone, engineType: s.engineType }));
-    webhooks = val(results[1], []).map((w) => ({ id: w.id, url: maskWebhookUrl(w.url ?? ""), events: w.events, active: w.active }));
-    accounts = val(results[2], []).map((a) => ({
-      id: String(a.id),
-      platform: text(a.platform),
-      accountName: text(a.accountName) ?? text(a.username),
-      username: text(a.username),
-      enabled: typeof a.enabled === "boolean" ? a.enabled : undefined,
-    }));
-    rules = val(results[3], []).map((r) => ({
-      id: String(r.id),
-      name: text(r.name),
-      platform: text(r.platform),
-      keywords: asStrings(r.keywords),
-      replyTemplates: asStrings(r.replyTemplates),
-      enabled: typeof r.enabled === "boolean" ? r.enabled : undefined,
-    }));
-    posts = val(results[4], []).map((p) => ({
-      id: String(p.id),
-      platform: text(p.platform),
-      caption: text(p.caption),
-      status: text(p.status),
-      scheduledAt: text(p.scheduledAt),
-    }));
-    threads = val(results[5], []).map((t) => ({
-      accountId: text(t.accountId),
-      threadId: text(t.threadId),
-      id: text(t.id),
-      platform: text(t.platform),
-      username: text(t.username),
-      name: text(t.name),
-      lastMessage: text(t.lastMessage),
-      updatedAt: text(t.updatedAt),
-    }));
-    conversationRows = val(results[6], []).map((c, i) => ({
-      id: text(c.id) ?? String(i),
-      chatId: text(c.chatId),
-      contactName: text(c.contactName),
-      phone: text(c.phone),
-      status: text(c.status),
-      lastMessage: text(c.lastMessage),
-    }));
-    stats = val(results[7], null);
-    walletData = val(results[8], null);
-    adsData = val(results[9], null);
-  } else {
-    errors.push("Artha is not configured yet — add the API key and session id in the Settings tab.");
+  // The admin copies this into the Meta app once, so create it on first visit.
+  if (!rawIntegrations().meta.verifyToken) {
+    await mutate((x) => { ensureIntegrations(x).meta.verifyToken ||= crypto.randomUUID().replace(/-/g, ""); });
   }
+  const settings = integrationView();
+  const raw = rawIntegrations();
+
+  const accounts: CrmAccount[] = [];
+  if (settings.social.configured) {
+    accounts.push({ id: raw.social.pageId, platform: "facebook", accountName: raw.social.pageName });
+    if (raw.social.igUserId) accounts.push({ id: raw.social.igUserId, platform: "instagram", username: raw.social.igUsername });
+  } else {
+    errors.push("Instagram / Facebook is not connected yet. Add your Page in Settings → Connect accounts.");
+  }
+  if (!settings.whatsapp.configured) errors.push("WhatsApp is not connected yet. Add your number in Settings → Connect accounts.");
+
+  let templates: WaTemplate[] = [];
+  if (settings.whatsapp.configured && raw.whatsapp.businessAccountId) {
+    try {
+      templates = await listTemplates();
+    } catch (e) {
+      errors.push(`WhatsApp templates: ${metaErrorText(e)}`);
+    }
+  }
+  const { conversations, threads } = chats(d.integrationMessages ?? []);
 
   let metaInsight: CrmData["meta"]["insight"] = null;
   let metaCampaignRows: CrmData["meta"]["campaigns"] = [];
@@ -180,16 +134,12 @@ export async function crmData(): Promise<CrmData> {
     customers,
     products,
     messages,
-    sessions,
-    webhooks,
     accounts,
-    rules,
-    posts,
+    rules: raw.social.rules,
+    posts: raw.social.posts.slice(0, 50),
     threads,
-    conversations: conversationRows,
-    stats,
-    wallet: walletData,
-    waAds: adsData,
+    conversations,
+    templates,
     meta: { insight: metaInsight, campaigns: metaCampaignRows, configured: metaConfigured },
     errors,
   };

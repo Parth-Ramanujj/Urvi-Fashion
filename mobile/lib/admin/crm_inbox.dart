@@ -11,14 +11,36 @@ class _Inbox extends StatefulWidget {
 
 class _InboxState extends State<_Inbox> {
   String _channel = 'all', _q = '';
-  String _platform = 'instagram';
-  bool _confirm = false;
-  final _broadcast = TextEditingController();
 
-  @override
-  void dispose() {
-    _broadcast.dispose();
-    super.dispose();
+  Future<void> _broadcast() async {
+    var platform = 'instagram', ok = false;
+    final text = TextEditingController();
+    if (!await _sheet(
+            context,
+            'Message everyone on Instagram / Facebook',
+            'Send broadcast',
+            (set) => [
+                  _drop('Platform', platform,
+                      const {'instagram': 'Instagram', 'facebook': 'Facebook'},
+                      (v) => set(() => platform = v)),
+                  AdminField(text, 'Message (e.g. Diwali offer: 20% off today only!)', lines: 3),
+                  _check('I understand this messages every eligible contact.', ok,
+                      (v) => set(() => ok = v)),
+                ],
+            help: 'Reaches people who messaged you in the last 24 hours (Meta rule).',
+            canSubmit: () => ok) ||
+        !mounted ||
+        text.text.trim().isEmpty) {
+      return;
+    }
+    await _run(
+        context,
+        'broadcastSocialMessages',
+        [
+          {'platform': platform, 'text': text.text, 'confirm': ok}
+        ],
+        widget.reload,
+        (r) => '${r?['sent'] ?? 0} sent · ${r?['failed'] ?? 0} failed');
   }
 
   Future<void> _reply(Map item) async {
@@ -29,7 +51,7 @@ class _InboxState extends State<_Inbox> {
             '${wa ? 'WhatsApp' : item['channel'] == 'facebook' ? 'Facebook' : 'Instagram'} · ${item['name']}',
             wa ? 'Send WhatsApp' : 'Send reply',
             (set) => [AdminField(text, 'Write a reply…', lines: 4)],
-            help: wa ? 'To: ${item['to']}' : 'Replying inside Meta’s 24-hour messaging window.') ||
+            help: '${wa ? 'To: +${item['to']}\n' : ''}Replies only go through within 24 hours of the customer’s last message.') ||
         !mounted ||
         text.text.trim().isEmpty) {
       return;
@@ -43,7 +65,7 @@ class _InboxState extends State<_Inbox> {
           'replySocialMessage',
           [
             {
-              'accountId': item['accountId'],
+              if (_s(item['accountId']).isNotEmpty) 'accountId': item['accountId'],
               'threadId': item['threadId'],
               'platform': item['channel'],
               'text': text.text,
@@ -63,110 +85,94 @@ class _InboxState extends State<_Inbox> {
       for (final c in convs)
         {
           'channel': 'whatsapp',
-          'name': pickStr([c['contactName'], c['phone'], c['chatId']], 'Unknown'),
-          'preview': pickStr([c['lastMessage'], c['status']], '—'),
-          'to': pickStr([c['chatId'], c['phone']], ''),
+          'name': pickStr([c['contactName']], '+${_s(c['phone'])}'),
+          'preview': pickStr([c['lastMessage']], '—'),
+          'to': _s(c['phone']),
+          'updatedAt': c['updatedAt'],
+          'unread': c['unread'],
         },
       for (final t in threads)
         {
           'channel': t['platform'] == 'facebook' ? 'facebook' : 'instagram',
-          'name': pickStr([t['name'], t['username'], t['threadId']], 'Thread'),
-          'preview': pickStr([t['lastMessage'], t['platform']], '—'),
+          'name': pickStr([t['name']], t['platform'] == 'facebook' ? 'Facebook user' : 'Instagram user'),
+          'preview': pickStr([t['lastMessage']], '—'),
           'accountId': _s(t['accountId']),
-          'threadId': pickStr([t['threadId'], t['id']], ''),
+          'threadId': _s(t['threadId']),
+          'updatedAt': t['updatedAt'],
+          'unread': t['unread'],
         },
     ].where((i) {
       if (_channel != 'all' && i['channel'] != _channel) return false;
       final q = _q.trim().toLowerCase();
       return q.isEmpty || '${i['name']} ${i['preview']}'.toLowerCase().contains(q);
-    }).toList();
+    }).toList()
+      ..sort((a, b) => ((b['updatedAt'] ?? 0) as num).compareTo((a['updatedAt'] ?? 0) as num));
 
-    return _page(widget.reload, [
-      Wrap(spacing: 8, runSpacing: 4, children: [
-        for (final ch in ['all', 'whatsapp', 'instagram', 'facebook'])
-          ChoiceChip(
-            label: Text(ch == 'all'
-                ? 'All (${convs.length + threads.length})'
-                : '${ch[0].toUpperCase()}${ch.substring(1)}'),
-            selected: _channel == ch,
-            onSelected: (_) => setState(() => _channel = ch),
-          ),
-      ]),
-      const SizedBox(height: 8),
-      TextField(
-        decoration: const InputDecoration(
-            hintText: 'Search unified inbox…',
-            prefixIcon: Icon(Icons.search),
-            isDense: true),
-        onChanged: (v) => setState(() => _q = v),
+    bool canReply(Map i) => i['channel'] == 'whatsapp'
+        ? _s(i['to']).isNotEmpty
+        : _s(i['threadId']).isNotEmpty;
+    const names = {'all': 'All', 'whatsapp': 'WhatsApp', 'instagram': 'Instagram', 'facebook': 'Facebook'};
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'crm-broadcast',
+        onPressed: _broadcast,
+        icon: const Icon(Icons.campaign_outlined),
+        label: const Text('Broadcast'),
       ),
-      const SizedBox(height: 12),
-      Section(children: [
+      body: _page(widget.reload, [
+        TextField(
+          decoration: const InputDecoration(
+              hintText: 'Search chats', prefixIcon: Icon(Icons.search), isDense: true),
+          onChanged: (v) => setState(() => _q = v),
+        ),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final e in names.entries)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(e.key == 'all' ? 'All ${convs.length + threads.length}' : e.value),
+                  selected: _channel == e.key,
+                  onSelected: (_) => setState(() => _channel = e.key),
+                ),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 12),
         if (unified.isEmpty)
           _empty(context,
-              'No conversations match this filter. Connect WhatsApp or Instagram in Settings / Social.'),
+              'No chats here yet. Connect WhatsApp or Instagram from More → Settings.'),
         for (final i in unified)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CircleAvatar(
-              backgroundColor: (i['channel'] == 'whatsapp'
-                      ? _green
-                      : i['channel'] == 'facebook'
-                          ? const Color(0xFF2563EB)
-                          : const Color(0xFFDB2777))
-                  .withValues(alpha: 0.12),
-              child: Icon(
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              enabled: canReply(i),
+              onTap: () => _reply(i),
+              leading: _IconBubble(
                   i['channel'] == 'whatsapp'
                       ? Icons.chat_outlined
                       : i['channel'] == 'facebook'
                           ? Icons.thumb_up_outlined
                           : Icons.camera_alt_outlined,
-                  size: 18),
-            ),
-            title: Text(_s(i['name']), maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text('${i['channel']} · ${i['preview']}',
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: TextButton(
-              onPressed: (i['channel'] == 'whatsapp'
-                      ? _s(i['to']).isEmpty
-                      : _s(i['accountId']).isEmpty || _s(i['threadId']).isEmpty)
-                  ? null
-                  : () => _reply(i),
-              child: const Text('Reply'),
+                  i['channel'] == 'whatsapp'
+                      ? _green
+                      : i['channel'] == 'facebook'
+                          ? const Color(0xFF2563EB)
+                          : const Color(0xFFDB2777)),
+              title: Text(_s(i['name']), maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${_s(i['preview'])} · ${_ago(i['updatedAt'])}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: (i['unread'] ?? 0) is num && (i['unread'] ?? 0) > 0
+                  ? Badge(label: Text('${i['unread']}'))
+                  : const Icon(Icons.reply, size: 20),
             ),
           ),
+        const SizedBox(height: 72), // room for the Broadcast button
       ]),
-      Section(title: 'Broadcast to social inbox', children: [
-        _empty(context,
-            'Message every Instagram or Facebook customer inside Meta’s 24-hour window.'),
-        _drop('Platform', _platform, const {'instagram': 'Instagram', 'facebook': 'Facebook'},
-            (v) => setState(() => _platform = v)),
-        AdminField(_broadcast, 'Message (e.g. Diwali offer: 20% off today only!)', lines: 2),
-        _check('I understand this messages every eligible social contact.', _confirm,
-            (v) => setState(() => _confirm = v)),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: !_confirm
-                ? null
-                : () async {
-                    if (_broadcast.text.trim().isEmpty) return;
-                    if (await _run(
-                        context,
-                        'broadcastSocialMessages',
-                        [
-                          {'platform': _platform, 'text': _broadcast.text, 'confirm': _confirm}
-                        ],
-                        widget.reload,
-                        'Broadcast queued')) {
-                      _broadcast.clear();
-                      if (mounted) setState(() => _confirm = false);
-                    }
-                  },
-            child: const Text('Broadcast'),
-          ),
-        ),
-      ]),
-    ]);
+    );
   }
 }
