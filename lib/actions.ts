@@ -96,11 +96,12 @@ export async function login(input: { email: string; password: string }) {
     }
     if (u!.blocked) fail("This account has been suspended. Contact support.");
     loginAttempts.delete(email);
-    await mutate((d) => {
+    // Bookkeeping only: don't make the user wait on a DB transaction (queued behind other writes) to get signed in.
+    void mutate((d) => {
       const user = d.users.find((x) => x.id === u!.id);
       if (user) user.lastActiveAt = Date.now();
       recordActivity(d, { kind: "login", userId: u!.id, userName: u!.name, meta: u!.role });
-    });
+    }).catch((e) => console.error("[login] activity log failed", e));
     await startSession(u!.id);
     return { role: u!.role };
   });
