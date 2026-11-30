@@ -77,8 +77,9 @@ export function metaSetupGuide(s: GuideStatus): GuideStep[] {
     },
     {
       id: "verify",
-      title: "Verify your business (recommended)",
-      why: "Needed for App Review (Instagram/Facebook messages), higher WhatsApp limits and your WhatsApp display name.",
+      title: "Verify your business (optional – skip for your own use)",
+      why: "Not needed to connect your own WhatsApp, Facebook Page and Instagram. It only raises WhatsApp's limit above 250 customers a day for messages you start.",
+      optional: "Optional. Everything in this CRM works without it.",
       steps: [
         "Open Business settings → Security Center → Start verification.",
         "Enter the legal business name, address and phone exactly as on your GST / Udyam / shop licence.",
@@ -88,6 +89,7 @@ export function metaSetupGuide(s: GuideStatus): GuideStep[] {
       problems: [
         { problem: "Verification rejected", fix: "Name and address must match the document letter-for-letter, and your website should show the same business name." },
         { problem: "'Start verification' button is missing", fix: "Only portfolio Admins see it, and Meta shows it once an app or WhatsApp account is connected. Do step 3 first, then come back." },
+        { problem: "WhatsApp says you reached the messaging limit", fix: "Without verification you can start chats with 250 different customers per 24 hours (replies to customers are unlimited). Verify to raise it." },
       ],
     },
     {
@@ -203,29 +205,24 @@ export function metaSetupGuide(s: GuideStatus): GuideStep[] {
       problems: [
         { problem: "'The callback URL or verify token couldn't be validated'", fix: "Open your website once (a sleeping free server wakes up), check the URL starts with https://, and copy the Verify token again without spaces." },
         { problem: "Verified, but no messages arrive", fix: "Check 'messages' is Subscribed, and save the App secret (step 7). Then press Save & test on WhatsApp again: it re-links your app to the number." },
-        { problem: "Facebook/Instagram messages from customers don't arrive", fix: "Your app must be Live and approved (step 9). Until then only people with a role on the app (Admins/Testers) reach the webhook." },
+        { problem: "Facebook/Instagram messages from customers don't arrive", fix: "Your app must be in Live mode (step 9). In Development mode Meta only sends events from people with a role on the app." },
       ],
       done: s.webhookSeen,
     },
     {
       id: "live",
-      title: "Go Live + App Review (for Instagram & Facebook)",
-      why: "Meta only lets an app message the public on Instagram/Facebook after review. WhatsApp does not need this.",
-      optional: "Only for Instagram & Facebook. WhatsApp works without it.",
+      title: "Switch your app to Live mode",
+      why: "Meta only sends real customers' messages and comments to apps in Live mode. For your own Page and Instagram, no App Review and no business verification are needed.",
       steps: [
-        "App dashboard → App Review → Permissions and features.",
-        "Request 'Advanced access' for: pages_messaging, pages_manage_metadata, pages_read_engagement, pages_manage_engagement, pages_manage_posts, instagram_basic, instagram_manage_messages, instagram_manage_comments, instagram_content_publish.",
-        "For each, write how you use it (e.g. 'reply to customers who message our shop') and upload a short screen recording of this CRM doing it.",
-        "Submit. Review usually takes a few days. Business verification (step 2) must be done.",
-        "After approval: top of the app dashboard → switch App Mode from 'Development' to 'Live'.",
-        "While waiting: add your team as Testers (App roles → Roles) so you can test with your own accounts.",
+        "Meta for Developers → your app → App settings → Basic: fill Privacy Policy URL (your website's privacy page), app icon and category → Save changes.",
+        "At the top of the app dashboard, switch App Mode from 'Development' to 'Live'.",
+        "Test from a different Instagram/Facebook account (not an admin of the app): send a DM to your shop and comment on a post. Both should appear in the CRM.",
       ],
-      links: [
-        { label: "Meta App Review guide", url: "https://developers.facebook.com/docs/app-review" },
-      ],
+      links: [{ label: "Meta for Developers – My Apps", url: "https://developers.facebook.com/apps" }],
       problems: [
-        { problem: "Review rejected: 'screencast doesn't show the use'", fix: "Record the full flow: a customer messages the Page → it shows in the CRM Inbox → you reply → the reply arrives." },
-        { problem: "Can't switch to Live", fix: "Add Privacy Policy URL, app icon and category in App settings → Basic." },
+        { problem: "The Live switch is greyed out", fix: "Add a working Privacy Policy URL, app icon and category in App settings → Basic, then try again." },
+        { problem: "DMs arrive but Instagram comments don't", fix: "In Webhooks → Instagram check 'comments' is Subscribed. If Meta still sends nothing for comments, it is asking this app for Advanced Access for comments; DMs and Facebook keep working meanwhile." },
+        { problem: "Only your own test messages arrive", fix: "The app is still in Development mode. Switch it to Live." },
       ],
     },
     {
