@@ -33,7 +33,7 @@ const expValid = (v: string) => {
 const brandOf = (n: string) => (/^4/.test(n) ? "Visa" : /^(5[1-5]|2[2-7])/.test(n) ? "Mastercard" : /^3[47]/.test(n) ? "Amex" : /^(60|65|81|82|508)/.test(n) ? "RuPay" : "");
 
 export default function Checkout({ addresses: initial }: { addresses: Address[] }) {
-  const { cart, clearCart, toast, money, brand } = useApp();
+  const { cart, clearCart, toast, money, brand, features } = useApp();
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [addresses, setAddresses] = useState(initial);
@@ -206,7 +206,7 @@ export default function Checkout({ addresses: initial }: { addresses: Address[] 
             {address && step > 0 && <p className="mt-3 border-t border-zinc-200 pt-3 text-xs text-zinc-500 dark:border-zinc-800">Delivering to <b className="text-zinc-900 dark:text-white">{address.name}</b>, {address.city} {address.pincode}</p>}
           </div>
           <CouponBox q={q} code={coupon} setCode={(c) => { setCoupon(c); try { sessionStorage.setItem("th_coupon", c); } catch {} }} />
-          {q && !q.member && <Link href="/membership" className="card flex items-center gap-3 border-violet-300 bg-violet-50 p-4 text-sm dark:border-violet-800 dark:bg-violet-950/40"><span className="text-xl">👑</span><span className="flex-1"><b>Join {brand.name} {brand.membershipName}</b><span className="block text-xs text-zinc-500">Extra member discount + free delivery on every order</span></span><span className="font-semibold text-violet-600">Join →</span></Link>}
+          {q && !q.member && features.membership && <Link href="/membership" className="card flex items-center gap-3 border-violet-300 bg-violet-50 p-4 text-sm dark:border-violet-800 dark:bg-violet-950/40"><span className="text-xl">👑</span><span className="flex-1"><b>Join {brand.name} {brand.membershipName}</b><span className="block text-xs text-zinc-500">Extra member discount + free delivery on every order</span></span><span className="font-semibold text-violet-600">Join →</span></Link>}
           {q?.member && <p className="rounded-xl bg-violet-50 p-3 text-center text-sm text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">👑 {q.member.name}: {q.member.pct}% member discount{q.member.freeDelivery ? " + free delivery" : ""} applied</p>}
           <CoinsToggle q={q} on={useCoins} setOn={setUseCoins} />
           <PriceSummary totals={q?.totals} loading={loading} />

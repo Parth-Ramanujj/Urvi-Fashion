@@ -15,7 +15,7 @@ const ERRORS: Record<string, string> = {
 function Login() {
   const sp = useSearchParams();
   const router = useRouter();
-  const { toast, brand } = useApp();
+  const { toast, brand, features } = useApp();
   const rawNext = sp.get("next") ?? "";
   const next = rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/\\") ? rawNext : "";
   const [tab, setTab] = useState<"email" | "phone">("email");
@@ -95,7 +95,7 @@ function Login() {
             <label className="block"><span className="label">Email</span><input name="email" type="email" required autoComplete="email" className="input" /></label>
             <label className="block"><span className="label">Password</span><input name="password" type="password" required minLength={mode === "register" ? 8 : 1} autoComplete={mode === "login" ? "current-password" : "new-password"} className="input" />
               {mode === "register" && <span className="mt-1 block text-xs text-zinc-500">8+ characters with letters and numbers.</span>}</label>
-            {mode === "register" && <label className="block"><span className="label">Referral code (optional)</span><input name="ref" defaultValue={ref} className="input uppercase" maxLength={20} autoComplete="off" />{ref && <span className="mt-1 block text-xs text-emerald-600">🎁 Friend&apos;s code applied — you&apos;ll get bonus coins on sign-up.</span>}</label>}
+            {mode === "register" && features.referral && <label className="block"><span className="label">Referral code (optional)</span><input name="ref" defaultValue={ref} className="input uppercase" maxLength={20} autoComplete="off" />{ref && <span className="mt-1 block text-xs text-emerald-600">🎁 Friend&apos;s code applied — you&apos;ll get bonus coins on sign-up.</span>}</label>}
             <button disabled={pending} className="btn-primary w-full py-3">{pending ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</button>
           </form>
         ) : !otpSent ? (
@@ -110,7 +110,7 @@ function Login() {
             <p className="text-sm text-zinc-500">Enter the 6-digit code sent to +91 {phone}. <button type="button" onClick={() => setOtpSent(false)} className="font-semibold text-zinc-900 underline dark:text-white">Change</button></p>
             <input name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} className="input text-center text-2xl tracking-[0.5em]" placeholder="••••••" autoFocus />
             <label className="block"><span className="label">Your name (new accounts)</span><input name="name" className="input" autoComplete="name" /></label>
-            <label className="block"><span className="label">Referral code (new accounts, optional)</span><input name="ref" defaultValue={ref} className="input uppercase" maxLength={20} autoComplete="off" /></label>
+            {features.referral && <label className="block"><span className="label">Referral code (new accounts, optional)</span><input name="ref" defaultValue={ref} className="input uppercase" maxLength={20} autoComplete="off" /></label>}
             <button disabled={pending} className="btn-primary w-full py-3">{pending ? "Verifying…" : "Verify & continue"}</button>
             <button type="button" onClick={onSend} disabled={pending} className="w-full text-sm text-zinc-500 hover:underline">Resend code</button>
           </form>

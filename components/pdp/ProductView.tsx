@@ -15,7 +15,7 @@ import ProductImage from "../ProductImage";
 type P = Product & { off: number };
 
 export default function ProductView({ p, initialColor, measurements }: { p: P; initialColor: string; measurements: Measurements | null }) {
-  const { addToCart, setCartOpen, wishlist, toggleWish, toast, t, user } = useApp();
+  const { addToCart, setCartOpen, wishlist, toggleWish, toast, t, user, features } = useApp();
   const router = useRouter();
   const [alerted, setAlerted] = useState<string[]>([]);
   useEffect(() => { trackEvent("product_view", { productId: p.id, productName: p.name, slug: p.slug }); }, [p.id, p.name, p.slug]);
@@ -136,7 +136,7 @@ export default function ProductView({ p, initialColor, measurements }: { p: P; i
             <Heart className={`size-5 ${wished ? "fill-brand-500 text-brand-500" : ""}`} />
           </button>
         </div>
-        {size && stock === 0 ? (
+        {size && stock === 0 && features.backInStock ? (
           <button onClick={notify} disabled={alerted.includes(`${c.name}-${size}`)} className="btn mt-3 w-full border-2 border-dashed border-brand-500 py-3.5 text-base text-brand-600">
             <Bell className="size-5" />{alerted.includes(`${c.name}-${size}`) ? "We'll notify you when it's back" : `Notify me when ${size} is back`}
           </button>

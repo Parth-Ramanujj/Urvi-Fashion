@@ -345,7 +345,9 @@ class _ProductScreenState extends State<ProductScreen> {
                         // Sold-out size: offer a back-in-stock alert (website "Notify me").
                         onTap: stock > 0
                             ? () => setState(() => size = s)
-                            : () => _notifyMe(p['id'], '$s'),
+                            : app.feature('backInStock')
+                                ? () => _notifyMe(p['id'], '$s')
+                                : null,
                         child: Container(
                           constraints: const BoxConstraints(minWidth: 56),
                           padding: const EdgeInsets.symmetric(

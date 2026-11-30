@@ -7,11 +7,13 @@ import { formatMoney, translator, type Currency, type Lang } from "@/lib/i18n";
 import type { CartLine } from "@/lib/types";
 import type { PublicUser } from "@/lib/auth";
 import type { Brand } from "@/lib/brand";
+import type { Features } from "@/lib/retention-core";
 export type NavCategory = { slug: string; label: string };
 
 type Toast = { id: number; msg: string; kind: "ok" | "err" };
 type Ctx = {
   brand: Brand;
+  features: Features;
   categories: NavCategory[];
   user: PublicUser | null;
   lang: Lang; currency: Currency; theme: string;
@@ -42,7 +44,7 @@ export function trackEvent(
   } catch {}
 }
 
-export default function Providers({ children, user, lang, currency, theme: initialTheme, brand, categories }: { children: React.ReactNode; user: PublicUser | null; lang: Lang; currency: Currency; theme: string; brand: Brand; categories: NavCategory[] }) {
+export default function Providers({ children, user, lang, currency, theme: initialTheme, brand, features, categories }: { children: React.ReactNode; features: Features; user: PublicUser | null; lang: Lang; currency: Currency; theme: string; brand: Brand; categories: NavCategory[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const lastTrackedPath = useRef<string>("");
@@ -106,7 +108,7 @@ export default function Providers({ children, user, lang, currency, theme: initi
   }, [router]);
 
   const value = useMemo<Ctx>(() => ({
-    brand, categories, user, lang, currency, theme, t: translator(lang), money: (v) => formatMoney(v, currency), setPref,
+    brand, features, categories, user, lang, currency, theme, t: translator(lang), money: (v) => formatMoney(v, currency), setPref,
     cart, cartCount: cart.reduce((s, l) => s + l.qty, 0), cartOpen, setCartOpen,
     addToCart: (l) => {
       trackEvent("add_to_cart", { productId: l.productId, productName: l.name, slug: l.slug, meta: `${l.color}, ${l.size} × ${l.qty}` });
@@ -132,7 +134,7 @@ export default function Providers({ children, user, lang, currency, theme: initi
     },
     toast,
     canInstall: !!installEvt, install: () => { installEvt?.prompt(); setInstallEvt(null); },
-  }), [brand, categories, user, lang, currency, theme, setPref, cart, cartOpen, wishlist, toast, installEvt]);
+  }), [brand, features, categories, user, lang, currency, theme, setPref, cart, cartOpen, wishlist, toast, installEvt]);
 
   return (
     <C.Provider value={value}>

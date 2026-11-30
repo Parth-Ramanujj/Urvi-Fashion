@@ -3,6 +3,7 @@ import { Coins, Crown, Percent, Truck } from "lucide-react";
 import { Money } from "@/components/ui";
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { notFound } from "next/navigation";
 import { activePlan } from "@/lib/retention-core";
 import BuyPlan from "./BuyPlan";
 import { memberProgram } from "@/lib/brand";
@@ -23,7 +24,7 @@ export default async function Membership() {
   const best = Math.max(0, ...plans.map((p) => p.discountPct));
   const couldSave = Math.round(recent.reduce((s, o) => s + (o.totals.mrp - o.totals.discount - o.totals.coupon) * (best / 100) + (o.totals.delivery || 0), 0));
 
-  if (!cfg?.enabled || !plans.length) return <div className="mx-auto max-w-lg px-4 py-20 text-center"><Crown className="mx-auto size-10 text-zinc-400" /><h1 className="mt-4 text-2xl font-bold">Memberships are coming soon</h1></div>;
+  if (!cfg?.enabled || !plans.length) notFound();
 
   return (
     <div className="pb-10">

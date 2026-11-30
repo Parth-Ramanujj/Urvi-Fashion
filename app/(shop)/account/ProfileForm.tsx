@@ -9,7 +9,7 @@ import type { Measurements } from "@/lib/types";
 const FIELDS: [keyof Measurements, string, string][] = [["height", "Height", "cm"], ["chest", "Chest / bust", "cm"], ["waist", "Waist", "cm"], ["hips", "Hips", "cm"], ["inseam", "Inseam", "cm"]];
 
 export default function ProfileForm({ name, phone, email, measurements: m, dob, anniversary, specialEvent }: { name: string; phone: string; email: string; measurements: Measurements; dob: string; anniversary: string; specialEvent?: { label: string; date: string } }) {
-  const { toast } = useApp();
+  const { toast, features } = useApp();
   const router = useRouter();
   const [pending, start] = useTransition();
   const submit = (fd: FormData) => start(async () => {
@@ -34,7 +34,7 @@ export default function ProfileForm({ name, phone, email, measurements: m, dob, 
           <label><span className="label">Mobile</span><input name="phone" defaultValue={phone} inputMode="numeric" maxLength={10} pattern="[6-9]\d{9}" className="input" autoComplete="tel-national" /></label>
           <label><span className="label">Email</span><input value={email || "—"} disabled className="input opacity-60" /></label>
           <label><span className="label">Birthday 🎂</span><input name="dob" type="date" defaultValue={dob} disabled={!!dob} max={new Date(Date.now() - 5 * 365 * 86_400_000).toISOString().slice(0, 10)} className="input disabled:opacity-60" />
-            <span className="mt-1 block text-xs text-zinc-500">{dob ? "Saved — watch for a gift in your birthday month." : "Add it once to get a birthday gift every year."}</span></label>
+            {features.birthday && <span className="mt-1 block text-xs text-zinc-500">{dob ? "Saved — watch for a gift in your birthday month." : "Add it once to get a birthday gift every year."}</span>}</label>
           <label><span className="label">Anniversary 💍</span><input name="anniversary" type="date" defaultValue={anniversary} className="input" /></label>
           <label><span className="label">Other event name 🎉</span><input name="evLabel" defaultValue={specialEvent?.label ?? ""} maxLength={40} placeholder="e.g. Partner's birthday, Kid's birthday" className="input" /></label>
           <label><span className="label">Other event date</span><input name="evDate" type="date" defaultValue={specialEvent?.date ?? ""} className="input" /></label>

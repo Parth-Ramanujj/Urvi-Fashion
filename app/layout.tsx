@@ -7,6 +7,7 @@ import { currentUser, publicUser } from "@/lib/auth";
 import { brandCss, iconVersion } from "@/lib/brand";
 import { metaPixelId } from "@/lib/integration-settings";
 import { db } from "@/lib/db";
+import { features } from "@/lib/retention-core";
 import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "@/lib/local-terms";
 import { getBrand, getCategories, prefs, shareImage, siteUrl } from "@/lib/server-utils";
 import "./globals.css";
@@ -119,7 +120,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Script id="ga4" strategy="afterInteractive">{`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${brand.seo.ga4}')`}</Script>
           </>
         )}
-        <Providers user={u ? publicUser(u) : null} lang={p.lang} currency={p.currency} theme={theme} brand={brand} categories={getCategories(true).map(({ slug, label }) => ({ slug, label }))}>{children}</Providers>
+        <Providers user={u ? publicUser(u) : null} lang={p.lang} currency={p.currency} theme={theme} brand={brand} features={features(db())} categories={getCategories(true).map(({ slug, label }) => ({ slug, label }))}>{children}</Providers>
       </body>
     </html>
   );

@@ -310,6 +310,7 @@ class _RewardsScreenState extends State<RewardsScreen> {
             final t = Theme.of(context).textTheme,
                 cs = Theme.of(context).colorScheme;
             final tier = r['tier'], next = r['next'], loyalty = r['loyalty'];
+            final coinsOn = loyalty['enabled'] == true;
             final spend = (r['spend'] as num),
                 pct = next == null
                     ? 1.0
@@ -323,6 +324,7 @@ class _RewardsScreenState extends State<RewardsScreen> {
                     ? 'a ₹${ref['referrerCoins']} coupon'
                     : '${ref['referrerCoins']} $coin');
             return ListView(padding: const EdgeInsets.all(16), children: [
+              if (coinsOn)
               Container(
                 padding: const EdgeInsets.all(20),
                 margin: const EdgeInsets.only(bottom: 12),
@@ -345,13 +347,12 @@ class _RewardsScreenState extends State<RewardsScreen> {
                           style: const TextStyle(color: Colors.white)),
                       const SizedBox(height: 8),
                       Text(
-                          loyalty['enabled'] == true
-                              ? 'Use up to ${loyalty['maxRedeemPct']}% of any order at checkout.'
-                              : 'Coin rewards are paused right now.',
+                          'Use up to ${loyalty['maxRedeemPct']}% of any order at checkout.',
                           style: const TextStyle(
                               color: Colors.white70, fontSize: 12)),
                     ]),
               ),
+              if (coinsOn)
               Section(title: 'Your tier', children: [
                 Row(children: [
                   CircleAvatar(
@@ -386,14 +387,15 @@ class _RewardsScreenState extends State<RewardsScreen> {
                         : 'Spend ${rupee(next['minSpend'] - spend)} more to reach ${next['name']} (${next['multiplier']}× $coin)',
                     style: t.bodySmall),
               ]),
+              if (coinsOn || ref != null)
               Section(title: 'How to earn', children: [
+                if (coinsOn)
                 ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.shopping_bag_outlined),
                     title: const Text('Shop'),
-                    subtitle: Text(loyalty['enabled'] == true
-                        ? '${loyalty['earnPer100']} $coin per ₹100 on delivered orders'
-                        : 'Paused')),
+                    subtitle: Text(
+                        '${loyalty['earnPer100']} $coin per ₹100 on delivered orders')),
                 if (ref != null) ...[
                   ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -505,6 +507,7 @@ class _RewardsScreenState extends State<RewardsScreen> {
                       ),
                     ),
                 ]),
+              if (coinsOn)
               Section(title: 'Coin history', children: [
                 if ((r['ledger'] as List).isEmpty)
                   const Text('No coin activity yet.'),

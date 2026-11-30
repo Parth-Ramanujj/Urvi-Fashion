@@ -6,7 +6,7 @@ import { currentUser, publicUser } from "@/lib/auth";
 import { cardData, personalRails, queryProducts, SORTS, type Filters } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { flashActive, pctOff, RETURN_WINDOW_DAYS, unitPrice } from "@/lib/pricing";
-import { activePlan, lifetimeSpend, tierOf } from "@/lib/retention-core";
+import { activePlan, features, lifetimeSpend, tierOf } from "@/lib/retention-core";
 import { chartFor, KID_AGE, recommendSize } from "@/lib/sizes";
 import { FLOW, type User } from "@/lib/types";
 import { getBrand, getCategories, STATUS_LABEL } from "@/lib/server-utils";
@@ -37,6 +37,7 @@ const GETS: Record<string, (q: URLSearchParams) => unknown> = {
         contact: b.contact, coinName: b.coinName, membershipName: b.membershipName, legal: b.legal,
       },
       membership: !!d.retention.membership?.enabled && d.retention.membership.plans.some((p) => p.active),
+      features: features(d),
       categories: getCategories(true).map((c) => ({ ...c, image: c.image ?? ps.find((p) => p.category === c.slug)?.colors[0]?.images[0], count: ps.filter((p) => p.category === c.slug).length })).filter((c) => c.count),
       banners: d.banners.filter((x) => x.active !== false),
       rails,

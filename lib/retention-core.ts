@@ -248,3 +248,12 @@ export function grantBirthday(d: DB, u: User) {
   note(d, u.id, `Happy birthday, ${first}! 🎂`, `Here is ${off} as our gift. Use code ${code} within ${b.validDays} days.`, "/shop");
   return true;
 }
+
+/** Which shopper-facing programs the admin has switched on; screens hide links/cards for anything off. */
+export function features(d: DB) {
+  const r = d.retention;
+  const f = { coins: r.loyalty.enabled, referral: r.referral.enabled, social: !!r.social?.enabled && !!r.social.links.length, backInStock: r.backInStock.enabled, birthday: !!r.birthday?.enabled,
+    membership: !!r.membership?.enabled && r.membership.plans.some((p) => p.active) };
+  return { ...f, rewards: f.coins || f.referral || f.social };
+}
+export type Features = ReturnType<typeof features>;

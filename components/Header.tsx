@@ -49,7 +49,7 @@ function Bell_() {
 }
 
 export default function Header() {
-  const { t, user, cartCount, setCartOpen, wishlist, theme, setPref, lang, currency, brand, categories } = useApp();
+  const { t, user, cartCount, setCartOpen, wishlist, theme, setPref, lang, currency, brand, features, categories } = useApp();
   const plus = memberProgram(brand);
   const router = useRouter();
   const path = usePathname();
@@ -98,8 +98,8 @@ export default function Header() {
                 {user.role === "delivery" && <MenuLink href="/delivery" icon={<Truck className="size-4" />}>My deliveries</MenuLink>}
                 <MenuLink href="/account" icon={<User className="size-4" />}>{t("acct.account")}</MenuLink>
                 <MenuLink href="/account/orders" icon={<Package className="size-4" />}>{t("acct.orders")}</MenuLink>
-                <MenuLink href="/account/rewards" icon={<Coins className="size-4" />}>Rewards</MenuLink>
-                <MenuLink href="/membership" icon={<Crown className="size-4" />}>{plus}</MenuLink>
+                {features.rewards && <MenuLink href="/account/rewards" icon={<Coins className="size-4" />}>Rewards</MenuLink>}
+                {features.membership && <MenuLink href="/membership" icon={<Crown className="size-4" />}>{plus}</MenuLink>}
                 <MenuLink href="/wishlist" icon={<Heart className="size-4" />}>{t("acct.wishlist")}</MenuLink>
                 <button onClick={doLogout} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-red-600 hover:bg-zinc-100 dark:hover:bg-zinc-800"><LogOut className="size-4" />{t("acct.logout")}</button>
               </Menu></div>
@@ -139,8 +139,8 @@ export default function Header() {
               {user?.role === "admin" && <MenuLink href="/admin" icon={<LayoutDashboard className="size-4" />}>Admin dashboard</MenuLink>}
               {user?.role === "delivery" && <MenuLink href="/delivery" icon={<Truck className="size-4" />}>My deliveries</MenuLink>}
               <MenuLink href="/account/orders" icon={<Package className="size-4" />}>{t("acct.orders")}</MenuLink>
-              <MenuLink href="/account/rewards" icon={<Coins className="size-4" />}>Rewards & referrals</MenuLink>
-              <MenuLink href="/membership" icon={<Crown className="size-4" />}>{plus}</MenuLink>
+              {features.rewards && <MenuLink href="/account/rewards" icon={<Coins className="size-4" />}>Rewards & referrals</MenuLink>}
+              {features.membership && <MenuLink href="/membership" icon={<Crown className="size-4" />}>{plus}</MenuLink>}
               <MenuLink href="/wishlist" icon={<Heart className="size-4" />}>{t("acct.wishlist")}</MenuLink>
               <MenuLink href="/account" icon={<User className="size-4" />}>{t("acct.account")}</MenuLink>
               <MenuLink href="/account/support" icon={<LifeBuoy className="size-4" />}>Help & support</MenuLink>

@@ -128,7 +128,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           {rows.map(([l, v]) => <div key={l} className="flex justify-between"><span className="text-zinc-500">{l}</span><span className={v < 0 ? "text-emerald-600" : ""}>{v < 0 && "−"}<Money v={Math.abs(v)} /></span></div>)}
           <div className="flex justify-between border-t border-zinc-200 pt-2 font-bold dark:border-zinc-800"><span>Total</span><Money v={t.total} /></div>
           {o.coinsEarned ? <p className="rounded-xl bg-amber-50 p-2.5 text-center text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">🪙 You earned <b>{o.coinsEarned}</b> coins on this order</p>
-            : !["cancelled", "returned"].includes(o.status) && <p className="rounded-xl bg-amber-50 p-2.5 text-center text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">🪙 Coins are credited once this order is delivered</p>}
+            : db().retention.loyalty.enabled && !["cancelled", "returned"].includes(o.status) && <p className="rounded-xl bg-amber-50 p-2.5 text-center text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">🪙 Coins are credited once this order is delivered</p>}
         </section>
       </div>
     </div>

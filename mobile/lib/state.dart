@@ -20,6 +20,8 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? get brand => config?['brand'];
   Map<String, dynamic>? get user => config?['user'];
   List get categories => config?['categories'] ?? const [];
+  /// Admin on/off switch for a shopper feature (coins, referral, rewards, backInStock…); on when the server doesn't say.
+  bool feature(String k) => config?['features']?[k] != false;
   int get cartCount => cart.fold(0, (s, l) => s + (l['qty'] as num).toInt());
 
   Future<void> load() async {

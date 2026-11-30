@@ -76,6 +76,7 @@ class AccountScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
+              if (app.feature('coins'))
               InkWell(
                 borderRadius: BorderRadius.circular(14),
                 onTap: () => push(context, const RewardsScreen()),
@@ -156,8 +157,9 @@ class AccountScreen extends StatelessWidget {
                       const TrackScreen()),
                   tile(Icons.notifications_none, 'Notifications',
                       const NotificationsScreen()),
-                  tile(Icons.card_giftcard, 'Rewards & referral',
-                      const RewardsScreen()),
+                  if (app.feature('rewards'))
+                    tile(Icons.card_giftcard, 'Rewards & referral',
+                        const RewardsScreen()),
                   if (app.config?['membership'] == true)
                     tile(
                         Icons.workspace_premium_outlined,
@@ -615,7 +617,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         onPressed: () => _mode(useOtp: true),
                         child: const Text('Forgot password? Use OTP')),
                   ),
-                if (signUp || (otp && otpSent))
+                if (app.feature('referral') && (signUp || (otp && otpSent)))
                   showRef
                       ? field(ref, 'ref', 'Referral code',
                           icon: Icons.card_giftcard,

@@ -2,7 +2,8 @@ import { Gift, ShoppingBag, Star, Users } from "lucide-react";
 import { Money } from "@/components/ui";
 import { pageUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { lifetimeSpend, tierOf } from "@/lib/retention-core";
+import { notFound } from "next/navigation";
+import { features, lifetimeSpend, tierOf } from "@/lib/retention-core";
 import ShareReferral from "./ShareReferral";
 import SocialFollow from "./SocialFollow";
 
@@ -11,6 +12,8 @@ export const metadata = { title: "Rewards" };
 export default async function Rewards() {
   const u = await pageUser("/account/rewards");
   const d = db();
+  const f = features(d);
+  if (!f.rewards) notFound();
   const r = d.retention;
   const spend = lifetimeSpend(d, u.id);
   const { tier, next } = tierOf(spend, r.tiers);
@@ -22,13 +25,13 @@ export default async function Rewards() {
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 md:grid-cols-2">
+      {f.coins && <div className="grid gap-4 md:grid-cols-2">
         <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 p-6 text-white shadow-lg">
           <span className="absolute -right-6 -top-6 text-[120px] leading-none opacity-20" aria-hidden>🪙</span>
           <p className="text-sm font-medium capitalize text-white/85">{d.brand!.coinName} balance</p>
           <p className="mt-1 text-5xl font-black tabular-nums">{(u.coins ?? 0).toLocaleString("en-IN")}</p>
           <p className="mt-1 text-sm text-white/90">Worth <Money v={u.coins ?? 0} className="font-semibold" /> · 1 = ₹1</p>
-          {r.loyalty.enabled ? <p className="mt-4 text-xs text-white/85">Use up to {r.loyalty.maxRedeemPct}% of any order at checkout.</p> : <p className="mt-4 text-xs">Coin rewards are paused right now.</p>}
+          <p className="mt-4 text-xs text-white/85">Use up to {r.loyalty.maxRedeemPct}% of any order at checkout.</p>
         </section>
 
         <section className="card p-6">
@@ -46,21 +49,20 @@ export default async function Rewards() {
             {r.tiers.map((t) => <span key={t.name} className={`badge ring-1 ${t.name === tier.name ? "text-white" : "text-zinc-600 ring-zinc-200 dark:text-zinc-300 dark:ring-zinc-700"}`} style={t.name === tier.name ? { background: t.color } : undefined}>{t.name} · {t.multiplier}×</span>)}
           </div>
         </section>
-      </div>
+      </div>}
 
-      <section className="card p-5">
+      {(f.coins || f.referral) && <section className="card p-5">
         <h2 className="mb-4 font-semibold">How to earn</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           {[
-            [ShoppingBag, "Shop", r.loyalty.enabled ? `${r.loyalty.earnPer100} coins per ₹100 on delivered orders` : "Paused"],
-            [Users, "Refer friends", r.referral.enabled ? `${refReward} when a friend gets their first order` : "Paused"],
-            [Gift, "Friends get", r.referral.enabled ? `${r.referral.refereeCoins} bonus coins when they join` : "Paused"],
+            ...(f.coins ? [[ShoppingBag, "Shop", `${r.loyalty.earnPer100} coins per ₹100 on delivered orders`]] : []),
+            ...(f.referral ? [[Users, "Refer friends", `${refReward} when a friend gets their first order`], [Gift, "Friends get", `${r.referral.refereeCoins} bonus coins when they join`]] : []),
           ].map(([I, t, s]) => {
             const Icon = I as typeof Gift;
             return <div key={t as string} className="flex gap-3 rounded-2xl bg-zinc-50 p-4 dark:bg-zinc-800/50"><Icon className="size-5 shrink-0 text-brand-500" /><div><p className="text-sm font-semibold">{t as string}</p><p className="text-xs text-zinc-500">{s as string}</p></div></div>;
           })}
         </div>
-      </section>
+      </section>}
 
       {r.referral.enabled && u.referralCode && (
         <section className="card overflow-hidden">
@@ -86,7 +88,7 @@ export default async function Rewards() {
 
       {r.social?.enabled && r.social.links.length > 0 && <SocialFollow links={r.social.links} coins={r.social.coins} claimed={u.socialClaimed ?? []} />}
 
-      <section className="card">
+      {f.coins && <section className="card">
         <h2 className="border-b border-zinc-200 p-5 font-semibold dark:border-zinc-800">Coin history</h2>
         {ledger.length === 0 ? <p className="p-5 text-sm text-zinc-500">No coin activity yet.</p> : (
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -98,7 +100,7 @@ export default async function Rewards() {
             ))}
           </ul>
         )}
-      </section>
+      </section>}
     </div>
   );
 }
