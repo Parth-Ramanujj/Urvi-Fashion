@@ -22,7 +22,7 @@ White-label clothing store (default brand "Threadly"): Next.js 15 App Router, Re
 
 ## Server Actions, auth and mutations
 
-- Mutations are Server Actions in `lib/actions.ts` (storefront), `lib/admin-actions.ts`, `lib/admin-extra-actions.ts`, `lib/retention-admin.ts` and `lib/integration-actions.ts` (Admin → CRM). The only API routes are `/api/auth/google`, `/api/analytics`, `/api/files/[name]`, `/api/health`, `/api/integrations/artha/webhook` (inbound Artha webhook) and `/api/integrations/cron` (scheduled integration runner); do not add mutation API routes.
+- Mutations are Server Actions in `lib/actions.ts` (storefront), `lib/admin-actions.ts`, `lib/admin-extra-actions.ts`, `lib/retention-admin.ts` and `lib/crm/*-actions.ts` (Admin → CRM: settings, whatsapp, campaign, social, meta; shared validation helpers in `lib/crm/shared.ts`). The only API routes are `/api/auth/google`, `/api/analytics`, `/api/files/[name]`, `/api/health`, `/api/integrations/artha/webhook` (inbound Artha webhook) and `/api/integrations/cron` (scheduled integration runner); do not add mutation API routes.
 - Wrap action bodies in `run()` and throw `fail("message")` / `HttpError` for user-facing errors. `run()` maps PostgreSQL `23505` / `23503` and connection errors to friendly messages.
 - Guard actions with `await requireUser("admin")` (roles: `customer | admin | delivery`); guard pages/layouts with `await pageUser(nextPath, "admin")`, which redirects.
 - After a mutation call `revalidatePath`; admin code uses `touchAdmin()` = `revalidatePath("/", "layout")`.

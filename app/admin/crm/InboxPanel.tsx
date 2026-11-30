@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Camera, MessageCircle, Send, ThumbsUp } from "lucide-react";
+import { Camera, MessageCircle, ThumbsUp } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { useApp } from "@/components/Providers";
 import { broadcastSocialMessages, replySocialMessage } from "@/lib/crm/social-actions";

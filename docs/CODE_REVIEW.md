@@ -60,7 +60,22 @@ Status legend: ✅ fixed in this pass · 📝 noted, not fixed (needs a decision
 
 ## CRM / WhatsApp / Meta
 
-_Filled in after the integration fixes land; see the section below._
+Already solid: the cron secret uses a timing-safe compare and fails closed in production. The webhook HMAC is computed over the raw body. Outbound calls have 20s timeouts. Meta CAPI hashes email and phone.
+
+| # | Issue | Status |
+|---|-------|--------|
+| 30 | **Duplicate WhatsApp sends**: a slow batch outlived the 120s reclaim and another worker re-sent it; the idempotency key was random; there was no attempt limit. | ✅ per-message key `crm-<id>`, claim token checked before every send and write, max 3 attempts |
+| 31 | "Retry" re-queued a message that was mid-send. | ✅ only `failed` or stale `sending` |
+| 32 | The 2000-entry log trim dropped **undelivered** queued messages during big campaigns. | ✅ only finished entries are trimmed |
+| 33 | Saving any CRM setting copied env secrets (Artha key, Meta tokens) into the DB and backups; rotating the env key then had no effect. | ✅ writes use stored values only |
+| 34 | Changing the Artha base URL kept the saved API key, so the key could be sent to any host. | ✅ the key must be re-entered |
+| 35 | The webhook secret (also the HMAC key) was sent to the admin browser inside the webhook URL. | ✅ masked server-side |
+| 36 | The social auto-reply answered every DM, so two bots could loop forever. | ✅ at most once per thread per 24h |
+| 37 | Inbound WhatsApp sender parsing: an empty number matched the first user with no phone. | ✅ strict sender format, early return |
+| 38 | `delayMinutes` was saved in the UI but never applied. | ✅ `sendAfter` is honoured by the queue |
+| 39 | Webhooks have no replay protection (no timestamp check). | 📝 needs Artha's timestamp header |
+
+**File split:** `lib/integration-actions.ts` (682 lines) became `lib/crm/{shared,settings-actions,whatsapp-actions,campaign-actions,social-actions,meta-actions}.ts`. `app/admin/crm/CrmUI.tsx` (515 lines) is now a 54-line tab shell, with `OverviewPanel`, `CustomersPanel`, `InboxPanel` and `ui-utils` beside it.
 
 ## Scalability: the real limits
 
