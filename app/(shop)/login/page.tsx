@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, useTransition } from "react";
-import { Mail, Smartphone } from "lucide-react";
+import { Eye, EyeOff, Mail, Smartphone } from "lucide-react";
 import { login, register, sendOtp, verifyOtp } from "@/lib/actions";
 import { useApp } from "@/components/Providers";
 
@@ -24,6 +24,7 @@ function Login() {
   const [err, setErr] = useState(ERRORS[sp.get("error") ?? ""] ?? "");
   const [pending, start] = useTransition();
   const [phone, setPhone] = useState("");
+  const [showPw, setShowPw] = useState(false); // lets people see what autofill/keyboard put in the box
   const [otpSent, setOtpSent] = useState(false);
 
   const done = (role: string) => {
@@ -92,8 +93,9 @@ function Login() {
           <form action={onEmail} className="space-y-4">
             {mode === "register" && <label className="block"><span className="label">Full name</span><input name="name" required minLength={2} autoComplete="name" className="input" /></label>}
             {mode === "register" && <label className="block"><span className="label">Mobile number</span><div className="flex gap-2"><span className="input w-16 shrink-0 text-center text-zinc-500">+91</span><input name="phone" required inputMode="numeric" pattern="[6-9]\d{9}" maxLength={10} autoComplete="tel-national" placeholder="98765 43210" className="input" /></div></label>}
-            <label className="block"><span className="label">Email</span><input name="email" type="email" required autoComplete="email" className="input" /></label>
-            <label className="block"><span className="label">Password</span><input name="password" type="password" required minLength={mode === "register" ? 8 : 1} autoComplete={mode === "login" ? "current-password" : "new-password"} className="input" />
+            <label className="block"><span className="label">Email</span><input name="email" type="email" required autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="input" /></label>
+            <label className="block"><span className="label">Password</span><span className="relative block"><input name="password" type={showPw ? "text" : "password"} required minLength={mode === "register" ? 8 : 1} autoComplete={mode === "login" ? "current-password" : "new-password"} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="input pr-11" />
+              <button type="button" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? "Hide password" : "Show password"} aria-pressed={showPw} className="absolute inset-y-0 right-0 grid w-11 place-items-center text-zinc-500 hover:text-zinc-900 dark:hover:text-white">{showPw ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></span>
               {mode === "register" && <span className="mt-1 block text-xs text-zinc-500">8+ characters with letters and numbers.</span>}</label>
             {mode === "register" && features.referral && <label className="block"><span className="label">Referral code (optional)</span><input name="ref" defaultValue={ref} className="input uppercase" maxLength={20} autoComplete="off" />{ref && <span className="mt-1 block text-xs text-emerald-600">🎁 Friend&apos;s code applied — you&apos;ll get bonus coins on sign-up.</span>}</label>}
             <button disabled={pending} className="btn-primary w-full py-3">{pending ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</button>

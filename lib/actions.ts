@@ -23,6 +23,8 @@ function validPhone(p: string) {
 }
 
 // In-memory sliding-window rate limiter for auth endpoints (10 failed logins / 15 min per email).
+// Phone keyboards/autofill can add spaces, invisible characters or full-width letters to an email.
+const cleanEmail = (v: unknown) => str(v, 160).normalize("NFKC").replace(/[\s​-‍⁠﻿]/g, "").toLowerCase().slice(0, 120);
 const loginAttempts = new Map<string, number[]>();
 function checkLoginRate(email: string) {
   const now = Date.now();
@@ -60,7 +62,7 @@ function onboard(d: DB, u: User, refCode?: string) {
 
 export async function register(input: { name: string; email: string; phone: string; password: string; ref?: string }) {
   return run(async () => {
-    const name = str(input.name, 80), email = str(input.email, 120).toLowerCase(), password = String(input.password ?? "");
+    const name = str(input.name, 80), email = cleanEmail(input.email), password = String(input.password ?? "");
     const phone = str(input.phone, 15).replace(/\D/g, "").slice(-10);
     if (name.length < 2) fail("Please enter your name");
     if (!validPhone(phone)) fail("Enter a valid 10-digit mobile number");
@@ -84,7 +86,7 @@ export async function register(input: { name: string; email: string; phone: stri
 
 export async function login(input: { email: string; password: string }) {
   return run(async () => {
-    const email = str(input.email, 120).toLowerCase();
+    const email = cleanEmail(input.email);
     checkLoginRate(email);
     const u = db().users.find((x) => x.email === email);
     if (!u || !verifyPassword(String(input.password ?? ""), u.passwordHash)) {

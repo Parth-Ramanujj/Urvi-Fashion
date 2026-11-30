@@ -5,7 +5,7 @@ import { recommendSize } from "../lib/sizes.ts";
 import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, maxRedeemable, migrate, tierOf } from "../lib/retention-core.ts";
 import { deliveryFor } from "../lib/delivery.ts";
 import { brandCss, isCoord, isGa4, isPin, palette, verificationCodeOf } from "../lib/brand.ts";
-import { hashPassword, verifyPassword } from "../lib/crypto.ts";
+import { asciiDigits, hashPassword, verifyPassword } from "../lib/crypto.ts";
 import { applyAdminReset, buildBlankSeed, buildSeed } from "../lib/seed.ts";
 import { diff, fromSnapshot, snapshotOf, toRows, writePlan } from "../lib/store-diff.ts";
 import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "../lib/local-terms.ts";
@@ -61,6 +61,10 @@ assert.throws(() => buildBlankSeed({}), /ADMIN_EMAIL/);
 assert.throws(() => buildBlankSeed({ ADMIN_EMAIL: "o@shop.in", ADMIN_PASSWORD: "short" }), /ADMIN_PASSWORD/);
 const blank = buildBlankSeed({ ADMIN_EMAIL: "Owner@Shop.in", ADMIN_PASSWORD: "Secret123", STORE_NAME: "Kapda Ghar" });
 assert.deepEqual([blank.users.length, blank.users[0].email, blank.products.length, blank.orders.length, blank.brand!.name, blank.brand!.orderPrefix, blank.brand!.showDemoLogins], [1, "owner@shop.in", 0, 0, "Kapda Ghar", "KAP", false]);
+// Passwords typed with a Gujarati/Hindi keyboard (૧૨૩ / १२३) match the same password typed with 123, both ways.
+assert.equal(asciiDigits("Urvi૧૨૩ १२ ９"), "Urvi123 12 9");
+assert.ok(verifyPassword("Urvi૧૨૩", hashPassword("Urvi123")) && verifyPassword("Urvi123", hashPassword("Urvi૧૨૩")));
+assert.ok(!verifyPassword("Urvi124", hashPassword("Urvi123")));
 // Admin recovery: ADMIN_RESET_PASSWORD sets the owner's password once per value, signs old sessions out, ignores weak values.
 {
   const s = structuredClone(blank), owner = s.users[0];
