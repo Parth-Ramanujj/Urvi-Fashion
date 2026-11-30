@@ -3,53 +3,36 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Eye, LogIn, Search, ShieldAlert, ShoppingBag, ShoppingCart, TrendingUp, UserCheck, UserPlus, X } from "lucide-react";
 import type { AnalyticsEvent, AnalyticsKind } from "@/lib/types";
+import { computeStats, cutoffOf, filterFeed, GROUPS, KINDS, RANGES, type GroupKey, type OrderSummary, type RangeKey, type SelectedUser } from "./stats";
 
-type OrderSummary = { id: string; status: string; total: number; createdAt: number; userId: string };
-type RangeKey = "24h" | "7d" | "30d" | "all";
-type GroupKey = "all" | "auth" | "browse" | "bag" | "orders";
-
-const KIND_INFO: Record<AnalyticsKind, { label: string; group: Exclude<GroupKey, "all">; tone: string }> = {
-  login: { label: "Logged in", group: "auth", tone: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300" },
-  otp_login: { label: "OTP login", group: "auth", tone: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300" },
-  login_failed: { label: "Failed login", group: "auth", tone: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300" },
-  register: { label: "Signed up", group: "auth", tone: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" },
-  logout: { label: "Logged out", group: "auth", tone: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" },
-  profile_update: { label: "Updated profile", group: "auth", tone: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" },
-  address_save: { label: "Saved address", group: "auth", tone: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" },
-  password_change: { label: "Changed password", group: "auth", tone: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300" },
-  page_view: { label: "Visited page", group: "browse", tone: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" },
-  product_view: { label: "Viewed product", group: "browse", tone: "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300" },
-  search: { label: "Searched", group: "browse", tone: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300" },
-  add_to_cart: { label: "Added to bag", group: "bag", tone: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" },
-  remove_from_cart: { label: "Removed from bag", group: "bag", tone: "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300" },
-  wishlist_add: { label: "Saved to wishlist", group: "bag", tone: "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300" },
-  wishlist_remove: { label: "Removed wishlist", group: "bag", tone: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400" },
-  waitlist_join: { label: "Joined waitlist", group: "bag", tone: "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300" },
-  review_add: { label: "Posted review", group: "bag", tone: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300" },
-  social_claim: { label: "Social reward", group: "bag", tone: "bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300" },
-  checkout_start: { label: "Started checkout", group: "orders", tone: "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300" },
-  coupon_apply: { label: "Claimed coupon", group: "orders", tone: "bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/40 dark:text-fuchsia-300" },
-  order_place: { label: "Placed order", group: "orders", tone: "bg-emerald-600 text-white" },
-  order_cancel: { label: "Cancelled order", group: "orders", tone: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300" },
-  return_request: { label: "Return / exchange", group: "orders", tone: "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300" },
-  membership_buy: { label: "Bought membership", group: "orders", tone: "bg-amber-500 text-white" },
-  support_ticket: { label: "Support ticket", group: "orders", tone: "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300" },
+const TONE: Record<AnalyticsKind, string> = {
+  login: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300",
+  otp_login: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300",
+  login_failed: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
+  register: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
+  logout: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+  profile_update: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+  address_save: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+  password_change: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
+  page_view: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+  product_view: "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300",
+  search: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
+  add_to_cart: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
+  remove_from_cart: "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300",
+  wishlist_add: "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300",
+  wishlist_remove: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
+  waitlist_join: "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300",
+  review_add: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300",
+  social_claim: "bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300",
+  checkout_start: "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300",
+  coupon_apply: "bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/40 dark:text-fuchsia-300",
+  order_place: "bg-emerald-600 text-white",
+  order_cancel: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
+  return_request: "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300",
+  membership_buy: "bg-amber-500 text-white",
+  support_ticket: "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300",
 };
-
-const RANGES: { key: RangeKey; label: string; ms: number }[] = [
-  { key: "24h", label: "Last 24h", ms: 86_400_000 },
-  { key: "7d", label: "7 Days", ms: 7 * 86_400_000 },
-  { key: "30d", label: "30 Days", ms: 30 * 86_400_000 },
-  { key: "all", label: "All Time", ms: Infinity },
-];
-
-const GROUPS: { key: GroupKey; label: string }[] = [
-  { key: "all", label: "All activity" },
-  { key: "auth", label: "Login & Account" },
-  { key: "browse", label: "Views & Search" },
-  { key: "bag", label: "Bag & Wishlist" },
-  { key: "orders", label: "Checkout & Orders" },
-];
+const KIND_INFO = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, { ...v, tone: TONE[k as AnalyticsKind] }])) as Record<AnalyticsKind, { label: string; group: string; tone: string }>;
 
 const ago = (t: number) => {
   const s = Math.floor((Date.now() - t) / 1000);
@@ -64,87 +47,16 @@ export default function AnalyticsClient({ events, orders }: { events: AnalyticsE
   const [range, setRange] = useState<RangeKey>("7d");
   const [group, setGroup] = useState<GroupKey>("all");
   const [query, setQuery] = useState("");
-  const [selectedUser, setSelectedUser] = useState<{ id?: string; name: string } | null>(null);
+  const [selectedUser, setSelectedUser] = useState<SelectedUser>(null);
 
-  const cutoff = useMemo(() => {
-    const r = RANGES.find((x) => x.key === range)!;
-    return r.ms === Infinity ? 0 : Date.now() - r.ms;
-  }, [range]);
+  const cutoff = useMemo(() => cutoffOf(range), [range]);
 
   const inRange = useMemo(() => events.filter((e) => e.at >= cutoff), [events, cutoff]);
   const ordersInRange = useMemo(() => orders.filter((o) => o.createdAt >= cutoff && o.status !== "cancelled"), [orders, cutoff]);
 
-  const stats = useMemo(() => {
-    const logins = inRange.filter((e) => e.kind === "login" || e.kind === "otp_login").length;
-    const failedLogins = inRange.filter((e) => e.kind === "login_failed").length;
-    const signups = inRange.filter((e) => e.kind === "register").length;
-    const pageViews = inRange.filter((e) => e.kind === "page_view").length;
-    const productViews = inRange.filter((e) => e.kind === "product_view").length;
-    const carts = inRange.filter((e) => e.kind === "add_to_cart").length;
-    const checkouts = inRange.filter((e) => e.kind === "checkout_start").length;
-    const activeUserIds = new Set(inRange.map((e) => e.userId).filter(Boolean));
-    const revenue = ordersInRange.reduce((s, o) => s + o.total, 0);
+  const stats = useMemo(() => computeStats(inRange, ordersInRange), [inRange, ordersInRange]);
 
-    // Per-user journey summary
-    const userMap = new Map<string, { key: string; userId?: string; name: string; logins: number; views: number; carts: number; orders: number; totalEvents: number; lastAt: number }>();
-    for (const e of inRange) {
-      const key = e.userId || `guest:${e.userName || "Guest"}`;
-      const cur = userMap.get(key) ?? { key, userId: e.userId, name: e.userName || "Guest", logins: 0, views: 0, carts: 0, orders: 0, totalEvents: 0, lastAt: e.at };
-      cur.totalEvents++;
-      if (e.at > cur.lastAt) cur.lastAt = e.at;
-      if (e.kind === "login" || e.kind === "otp_login" || e.kind === "register") cur.logins++;
-      if (e.kind === "product_view") cur.views++;
-      if (e.kind === "add_to_cart") cur.carts++;
-      if (e.kind === "order_place") cur.orders++;
-      userMap.set(key, cur);
-    }
-    const users = [...userMap.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, 20);
-
-    // Per-product breakdown
-    const prodMap = new Map<string, { id: string; name: string; slug: string; views: number; carts: number; wishes: number }>();
-    for (const e of inRange) {
-      if (!e.productId) continue;
-      const cur = prodMap.get(e.productId) ?? { id: e.productId, name: e.productName || "Product", slug: e.slug || "", views: 0, carts: 0, wishes: 0 };
-      if (e.kind === "product_view") cur.views++;
-      if (e.kind === "add_to_cart") cur.carts++;
-      if (e.kind === "wishlist_add") cur.wishes++;
-      prodMap.set(e.productId, cur);
-    }
-    const topProducts = [...prodMap.values()].sort((a, b) => b.views - a.views || b.carts - a.carts).slice(0, 12);
-
-    // Top searches & pages
-    const searchMap = new Map<string, number>();
-    const pageMap = new Map<string, number>();
-    for (const e of inRange) {
-      if (e.kind === "search" && e.meta) {
-        const q = e.meta.toLowerCase().trim();
-        if (q) searchMap.set(q, (searchMap.get(q) ?? 0) + 1);
-      }
-      if (e.kind === "page_view" && e.meta) {
-        const p = e.meta.split("?")[0] || "/";
-        pageMap.set(p, (pageMap.get(p) ?? 0) + 1);
-      }
-    }
-    const topSearches = [...searchMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-    const topPages = [...pageMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
-
-    return { logins, failedLogins, signups, pageViews, productViews, carts, checkouts, activeUsers: activeUserIds.size, ordersCount: ordersInRange.length, revenue, users, topProducts, topSearches, topPages };
-  }, [inRange, ordersInRange]);
-
-  const feed = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return inRange.filter((e) => {
-      if (group !== "all" && KIND_INFO[e.kind]?.group !== group) return false;
-      if (selectedUser) {
-        if (selectedUser.id ? e.userId !== selectedUser.id : e.userName !== selectedUser.name || !!e.userId) return false;
-      }
-      if (q) {
-        const hay = `${e.userName ?? ""} ${e.productName ?? ""} ${e.meta ?? ""} ${KIND_INFO[e.kind]?.label ?? ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    }).slice(0, 100);
-  }, [inRange, group, selectedUser, query]);
+  const feed = useMemo(() => filterFeed(inRange, group, selectedUser, query), [inRange, group, selectedUser, query]);
 
   const kpis = [
     { label: "Logins", value: stats.logins.toLocaleString("en-IN"), sub: stats.failedLogins ? `${stats.failedLogins} failed` : "0 failed", icon: LogIn },

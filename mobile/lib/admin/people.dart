@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
@@ -188,6 +190,144 @@ class _AdminCustomerState extends State<AdminCustomer> {
         'Coupon sent — it appears in their notifications');
   }
 
+  Future<void> _crmEdit(Map crm) async {
+    bool optIn = crm['whatsappOptIn'] != false;
+    String lead = '${crm['leadTemp'] ?? ''}';
+    final tags = TextEditingController(
+            text: ((crm['tags'] as List?) ?? const []).join(', ')),
+        source = TextEditingController(text: '${crm['source'] ?? ''}'),
+        note = TextEditingController();
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (s) => StatefulBuilder(
+        builder: (s, set) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              20, 0, 20, MediaQuery.of(s).viewInsets.bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('CRM profile', style: Theme.of(s).textTheme.titleLarge),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: optIn,
+                    title: const Text('WhatsApp opt-in'),
+                    subtitle: const Text(
+                        'Off blocks every automatic and manual WhatsApp send'),
+                    onChanged: (v) => set(() => optIn = v),
+                  ),
+                  DropdownButtonFormField<String>(
+                    initialValue: lead,
+                    decoration: const InputDecoration(labelText: 'Lead'),
+                    items: const [
+                      DropdownMenuItem(value: '', child: Text('—')),
+                      DropdownMenuItem(value: 'hot', child: Text('Hot')),
+                      DropdownMenuItem(value: 'warm', child: Text('Warm')),
+                      DropdownMenuItem(value: 'cold', child: Text('Cold')),
+                    ],
+                    onChanged: (v) => lead = v ?? '',
+                  ),
+                  const SizedBox(height: 12),
+                  AdminField(tags, 'Tags (comma separated)',
+                      help: 'e.g. vip, wholesale, festive'),
+                  AdminField(source, 'Source (optional)'),
+                  AdminField(note, 'Add an internal note', lines: 3),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(s, true),
+                      child: const Text('Save profile')),
+                ]),
+          ),
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (await act(
+        context,
+        () => Api.post('admin/updateCrmProfile', [
+              widget.id,
+              {
+                'whatsappOptIn': optIn,
+                'leadTemp': lead,
+                'tags': tags.text
+                    .split(',')
+                    .map((t) => t.trim())
+                    .where((t) => t.isNotEmpty)
+                    .toList(),
+                'note': note.text.trim(),
+                'source': source.text.trim(),
+              }
+            ]),
+        'CRM profile saved')) {
+      _reload();
+    }
+  }
+
+  Future<void> _whatsApp(String name) async {
+    final text = await askText(context, 'Send WhatsApp',
+        label: 'Message', initial: 'Hi ${name.split(' ').first}! ', lines: 4);
+    if (text == null || text.isEmpty || !mounted) return;
+    if (await act(
+        context,
+        () => Api.post('admin/sendWhatsAppToCustomer', [widget.id, text]),
+        'WhatsApp message queued')) {
+      _reload();
+    }
+  }
+
+  Widget _crm(Map u, TextTheme t) {
+    final crm = (u['crm'] as Map?) ?? const {};
+    final optIn = crm['whatsappOptIn'] != false;
+    final tags = (crm['tags'] as List?) ?? const [];
+    final notes = (crm['notes'] as List?) ?? const [];
+    return Section(title: 'WhatsApp CRM', children: [
+      Text(
+          [
+            optIn ? 'Opted in' : 'Opted out — WhatsApp sends are blocked',
+            if (crm['leadTemp'] != null) '${crm['leadTemp']} lead',
+            if (crm['source'] != null && '${crm['source']}'.isNotEmpty)
+              'from ${crm['source']}',
+            if (crm['lastContactedAt'] != null)
+              'last contacted ${fmtDateTime(crm['lastContactedAt'])}',
+            if (crm['lastInboundAt'] != null)
+              'last replied ${fmtDateTime(crm['lastInboundAt'])}',
+          ].join(' · '),
+          style: t.bodySmall),
+      if (tags.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final g in tags) Pill('$g', const Color(0xFF7C3AED)),
+        ]),
+      ],
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(
+            child: OutlinedButton.icon(
+                onPressed: () => _crmEdit(crm),
+                icon: const Icon(Icons.edit_note),
+                label: const Text('Edit profile'))),
+        const SizedBox(width: 8),
+        Expanded(
+            child: FilledButton.icon(
+                onPressed: u['phone'] == null || !optIn
+                    ? null
+                    : () => _whatsApp('${u['name']}'),
+                icon: const Icon(Icons.send),
+                label: const Text('Send WhatsApp'))),
+      ]),
+      if (u['phone'] == null)
+        Text('Add a phone number before sending WhatsApp.', style: t.bodySmall),
+      for (final n in notes.take(5))
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text('${n['body']}'),
+          subtitle: Text('${n['by']} · ${fmtDateTime(n['at'])}'),
+        ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Customer')),
@@ -266,6 +406,7 @@ class _AdminCustomerState extends State<AdminCustomer> {
                               label: const Text('Send coupon'))),
                     ]),
                   ]),
+                if (u['role'] == 'customer') _crm(u, t),
                 if (!me)
                   Section(title: 'Account', children: [
                     DropdownButtonFormField<String>(
@@ -595,7 +736,12 @@ class _AdminRidersState extends State<AdminRiders> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Delivery partners')),
+        appBar: AppBar(title: const Text('Delivery partners'), actions: [
+          IconButton(
+              tooltip: 'Cities & fees',
+              icon: const Icon(Icons.local_shipping_outlined),
+              onPressed: () => push(context, const AdminDelivery())),
+        ]),
         floatingActionButton: FloatingActionButton.extended(
             onPressed: _add,
             icon: const Icon(Icons.person_add_alt),
@@ -638,6 +784,183 @@ class _AdminRidersState extends State<AdminRiders> {
                           ),
                         ),
                     ]),
+        ),
+      );
+}
+
+// ---------------------------------------------------------------- Delivery cities & fees
+class AdminDelivery extends StatefulWidget {
+  const AdminDelivery({super.key});
+  @override
+  State<AdminDelivery> createState() => _AdminDeliveryState();
+}
+
+class _AdminDeliveryState extends State<AdminDelivery> {
+  late Future<dynamic> _f = Api.get('admin/delivery');
+  Map? s; // editable copy of the settings; null until first load
+  Object? _src; // the response [s] was copied from
+  void _reload() => setState(() => _f = Api.get('admin/delivery'));
+
+  int _n(String v) => int.tryParse(v.trim()) ?? 0;
+
+  Widget _num(String label, Map m, String k, {bool enabled = true}) =>
+      TextFormField(
+        key: ValueKey('${identityHashCode(m)}$k'), // fresh data → fresh field
+        initialValue: '${m[k]}',
+        enabled: enabled,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(labelText: label, isDense: true),
+        onChanged: (v) => m[k] = _n(v),
+      );
+
+  Widget _days(String label, Map c, String k) => Row(children: [
+        Expanded(
+            child: TextFormField(
+                initialValue: '${c[k][0]}',
+                keyboardType: TextInputType.number,
+                decoration:
+                    InputDecoration(labelText: '$label min', isDense: true),
+                onChanged: (v) => c[k] = [_n(v), c[k][1]])),
+        const SizedBox(width: 8),
+        Expanded(
+            child: TextFormField(
+                initialValue: '${c[k][1]}',
+                keyboardType: TextInputType.number,
+                decoration:
+                    InputDecoration(labelText: '$label max', isDense: true),
+                onChanged: (v) => c[k] = [c[k][0], _n(v)])),
+      ]);
+
+  Future<void> _save() async {
+    if (await act(context, () => Api.post('admin/saveDeliverySettings', [s]),
+        'Delivery settings saved')) {
+      _reload();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Cities & fees')),
+        body: Loader(
+          future: _f,
+          onRetry: _reload,
+          builder: (d) {
+            // Deep copy so edits never touch the loaded data; re-copy when the fresh reply replaces the cached one,
+            // so a stale offline copy is never what gets saved.
+            if (!identical(_src, d)) {
+              _src = d;
+              s = jsonDecode(jsonEncode(d['settings']));
+            }
+            final Map st = s!;
+            final cities = st['cities'] as List;
+            final t = Theme.of(context).textTheme;
+            return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Section(children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: st['restrictToCities'] == true,
+                      title: const Text('Only deliver to listed cities'),
+                      subtitle: Text(st['restrictToCities'] == true
+                          ? 'Checkout blocks addresses outside the active cities below.'
+                          : 'Cities not listed use these default fees and 4–6 day standard / 1–2 day express delivery.'),
+                      onChanged: (v) =>
+                          setState(() => st['restrictToCities'] = v),
+                    ),
+                    Row(children: [
+                      Expanded(child: _num('Standard ₹', st, 'standardFee')),
+                      const SizedBox(width: 8),
+                      Expanded(child: _num('Express ₹', st, 'expressFee')),
+                      const SizedBox(width: 8),
+                      Expanded(child: _num('Free over ₹', st, 'freeAbove')),
+                    ]),
+                  ]),
+                  for (final c in cities)
+                    Card(
+                      key: ObjectKey(c),
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(children: [
+                          Row(children: [
+                            Expanded(
+                                child: TextFormField(
+                                    initialValue: '${c['name']}',
+                                    decoration: const InputDecoration(
+                                        labelText: 'City', isDense: true),
+                                    onChanged: (v) => c['name'] = v)),
+                            IconButton(
+                                tooltip: 'Remove city',
+                                icon: const Icon(Icons.delete_outline,
+                                    color: Color(0xFFDC2626)),
+                                onPressed: () =>
+                                    setState(() => cities.remove(c))),
+                          ]),
+                          const SizedBox(height: 8),
+                          Row(children: [
+                            Expanded(
+                                child: _num('Standard ₹', c, 'standardFee')),
+                            const SizedBox(width: 8),
+                            Expanded(
+                                child: _num('Express ₹', c, 'expressFee',
+                                    enabled: c['express'] == true)),
+                          ]),
+                          const SizedBox(height: 8),
+                          _days('Std days', c, 'standardDays'),
+                          const SizedBox(height: 8),
+                          _days('Exp days', c, 'expressDays'),
+                          Wrap(spacing: 8, children: [
+                            for (final o in const [
+                              ['active', 'Active'],
+                              ['express', 'Express'],
+                              ['cod', 'Cash on delivery']
+                            ])
+                              FilterChip(
+                                  label: Text(o[1]),
+                                  selected: c[o[0]] == true,
+                                  onSelected: (v) =>
+                                      setState(() => c[o[0]] = v)),
+                          ]),
+                        ]),
+                      ),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => cities.add({
+                          'id': '',
+                          'name': '',
+                          'active': true,
+                          'standardFee': st['standardFee'],
+                          'expressFee': st['expressFee'],
+                          'standardDays': [2, 4],
+                          'expressDays': [1, 2],
+                          'express': true,
+                          'cod': true
+                        })),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add city'),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                      onPressed: _save,
+                      icon: const Icon(Icons.save_outlined),
+                      label: const Text('Save delivery settings')),
+                  const SizedBox(height: 16),
+                  Section(title: 'Orders by city', children: [
+                    if ((d['cityStats'] as List).isEmpty)
+                      const Text('No orders yet.'),
+                    for (final r in d['cityStats'] as List)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                            '${r['name']}${r['listed'] == true ? '' : ' · default fees'}'),
+                        trailing: Text('${r['recent']} in 30 days · ${r['open']} open',
+                            style: t.bodySmall),
+                      ),
+                  ]),
+                ]);
+          },
         ),
       );
 }

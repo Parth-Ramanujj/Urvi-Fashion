@@ -1,8 +1,6 @@
 import { AlertTriangle, CheckCircle2, Database, Download, GitBranch, Link2, ShieldCheck } from "lucide-react";
-import { hasStrongSessionSecret, pageUser } from "@/lib/auth";
-import { RELATIONS } from "@/lib/db-schema";
-import { dbStatus } from "@/lib/db";
-import { getBrand } from "@/lib/server-utils";
+import { pageUser } from "@/lib/auth";
+import { databaseData } from "./data";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Database" };
@@ -16,7 +14,7 @@ function Card({ title, icon, children }: { title: string; icon: React.ReactNode;
 
 export default async function DatabasePage() {
   await pageUser("/admin/database", "admin"); // layouts don't re-run on client navigation, so each page guards itself
-  const s = await dbStatus();
+  const s = await databaseData();
   const backup = (
     <a href="/admin/backup" className="btn-primary"><Download className="size-4" />Download full backup (JSON)</a>
   );
@@ -35,11 +33,7 @@ export default async function DatabasePage() {
     );
   }
 
-  const orphanTotal = s.orphans.reduce((n, o) => n + o.count, 0);
-  const drift = s.tables.filter((t) => t.memory !== undefined && t.memory !== t.rows);
-  const fkFor = (table: string, column: string) => s.foreignKeys.find((f) => f.child === table && f.col === column);
-  const weakSecret = !hasStrongSessionSecret();
-  const demoHints = getBrand().showDemoLogins;
+  const { orphanTotal, drift, weakSecret, demoHints } = s;
 
   return (
     <div className="space-y-5">
@@ -57,7 +51,7 @@ export default async function DatabasePage() {
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className={`card flex items-center gap-3 p-4 ${orphanTotal ? "border-red-300" : ""}`}>{orphanTotal ? <AlertTriangle className="size-6 text-red-600" /> : <CheckCircle2 className="size-6 text-emerald-600" />}<div><p className="font-semibold">{orphanTotal ? `${orphanTotal} orphan rows` : "Relationships intact"}</p><p className="text-xs text-zinc-500">{s.foreignKeys.length} foreign keys enforced by MySQL</p></div></div>
-        <div className={`card flex items-center gap-3 p-4 ${drift.length ? "border-amber-300" : ""}`}>{drift.length ? <AlertTriangle className="size-6 text-amber-600" /> : <CheckCircle2 className="size-6 text-emerald-600" />}<div><p className="font-semibold">{drift.length ? "Refreshing from MySQL" : "App in sync with MySQL"}</p><p className="text-xs text-zinc-500">{drift.length ? `${drift.map((t) => t.name).join(", ")} changed — reload in a few seconds` : "Row counts match the app's copy"}</p></div></div>
+        <div className={`card flex items-center gap-3 p-4 ${drift.length ? "border-amber-300" : ""}`}>{drift.length ? <AlertTriangle className="size-6 text-amber-600" /> : <CheckCircle2 className="size-6 text-emerald-600" />}<div><p className="font-semibold">{drift.length ? "Refreshing from MySQL" : "App in sync with MySQL"}</p><p className="text-xs text-zinc-500">{drift.length ? `${drift.join(", ")} changed — reload in a few seconds` : "Row counts match the app's copy"}</p></div></div>
         <div className={`card flex items-center gap-3 p-4 ${s.weakCredentials ? "border-amber-300" : ""}`}>{s.weakCredentials ? <AlertTriangle className="size-6 text-amber-600" /> : <ShieldCheck className="size-6 text-emerald-600" />}<div><p className="font-semibold">{s.weakCredentials ? "Weak database login" : "Dedicated database user"}</p><p className="text-xs text-zinc-500">{s.weakCredentials ? "Using root or no password: create a dedicated user for production" : `Connected as ${s.user}`}</p></div></div>
       </div>
 
@@ -72,15 +66,13 @@ export default async function DatabasePage() {
 
       <Card title="Relationships" icon={<Link2 className="size-5" />}>
         <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
-          {RELATIONS.map((r) => {
-            const fk = fkFor(r.table, r.column);
-            const o = s.orphans.find((x) => x.table === r.table && x.column === r.column);
+          {s.relations.map((r) => {
             return (
               <li key={`${r.table}.${r.column}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <span><b>{r.label}</b><span className="ml-2 font-mono text-xs text-zinc-500">{r.table}.{r.column} → {r.ref}.id</span></span>
                 <span className="flex items-center gap-2 text-xs">
-                  {fk ? <span className="badge bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400">FK {fk.name}</span> : <span className="badge bg-amber-100 text-amber-700">no FK</span>}
-                  {o && o.count > 0 && <span className="badge bg-red-100 text-red-700" title={o.sample.join(", ")}>{o.count} orphans</span>}
+                  {r.fk ? <span className="badge bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400">FK {r.fk}</span> : <span className="badge bg-amber-100 text-amber-700">no FK</span>}
+                  {r.orphans > 0 && <span className="badge bg-red-100 text-red-700" title={r.sample.join(", ")}>{r.orphans} orphans</span>}
                 </span>
               </li>
             );

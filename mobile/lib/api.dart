@@ -141,6 +141,15 @@ class Api {
     return _unwrap(r);
   }
 
+  /// Raw bytes of a signed-in site page (e.g. an admin CSV export). Not cached.
+  static Future<List<int>> download(String path) async {
+    final r = await _client
+        .get(Uri.parse('$apiBase$path'), headers: _headers)
+        .timeout(const Duration(seconds: 60));
+    if (r.statusCode != 200) throw ApiError('Download failed (${r.statusCode})');
+    return r.bodyBytes;
+  }
+
   /// On logout: drop saved personal pages (orders, profile) so the next person on this phone can't see them.
   static Future<void> clearPrivateCache() async {
     for (final k in prefs

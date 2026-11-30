@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../api.dart';
 import '../state.dart';
@@ -25,6 +26,49 @@ class _AdminProductsState extends State<AdminProducts> {
   Future<void> _open(String id) async {
     await push(context, AdminProductEditor(id: id));
     _reload();
+  }
+
+  Future<void> _import() async {
+    // shortcut: paste only — no file-picker dependency for .csv files; add file_picker if admins need uploads.
+    final csv = await askText(context, 'Paste CSV (header row first)',
+        label: 'name, brand, category, subcategory, kind, fabric, mrp, price, sizes, colors, stock, description, image_url',
+        lines: 10);
+    if (csv == null || csv.isEmpty || !mounted) return;
+    dynamic r;
+    if (!await act(context,
+        () async => r = await Api.post('admin/bulkImportProducts', [csv]))) {
+      return;
+    }
+    _reload();
+    final errs = (r?['errors'] as List?) ?? const [];
+    if (!mounted) return;
+    if (errs.isEmpty) return toast(context, 'Imported ${r?['imported']} products');
+    await showDialog(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Imported ${r?['imported']} · some rows skipped'),
+        content: SingleChildScrollView(child: Text(errs.join('\n'))),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: const Text('OK'))
+        ],
+      ),
+    );
+  }
+
+  Future<void> _export() async {
+    List<int>? bytes;
+    if (!await act(context, () async =>
+        bytes = await Api.download('/admin/products/marketplace.csv')) ||
+        bytes == null) {
+      return;
+    }
+    await SharePlus.instance.share(ShareParams(files: [
+      XFile.fromData(Uint8List.fromList(bytes!),
+          mimeType: 'text/csv',
+          name:
+              'marketplace-catalog-${DateTime.now().toIso8601String().substring(0, 10)}.csv')
+    ]));
   }
 
   @override
@@ -57,6 +101,17 @@ class _AdminProductsState extends State<AdminProducts> {
             _reload();
           },
         ),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'CSV',
+            onSelected: (v) => v == 'import' ? _import() : _export(),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'import', child: Text('Bulk import CSV')),
+              PopupMenuItem(
+                  value: 'export', child: Text('Export marketplace CSV')),
+            ],
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),
           child: SizedBox(

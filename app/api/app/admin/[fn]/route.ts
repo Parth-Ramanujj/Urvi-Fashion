@@ -9,7 +9,18 @@ import { FONT_PRESETS } from "@/lib/brand";
 import { db } from "@/lib/db";
 import { flashActive, unitPrice } from "@/lib/pricing";
 import { activePlan, lifetimeSpend, tierOf } from "@/lib/retention-core";
-import { adjustCoins } from "@/lib/retention-admin";
+import * as RA from "@/lib/retention-admin";
+import { analyticsData } from "@/app/admin/analytics/data";
+import { crmData } from "@/app/admin/crm/data";
+import { databaseData } from "@/app/admin/database/data";
+import { deliveryData } from "@/app/admin/delivery/data";
+import { membershipData } from "@/app/admin/membership/data";
+import { retentionData } from "@/app/admin/retention/data";
+import * as CRM_CAMPAIGN from "@/lib/crm/campaign-actions";
+import * as CRM_META from "@/lib/crm/meta-actions";
+import * as CRM_SETTINGS from "@/lib/crm/settings-actions";
+import * as CRM_SOCIAL from "@/lib/crm/social-actions";
+import * as CRM_WHATSAPP from "@/lib/crm/whatsapp-actions";
 import { getCategories, STATUS_LABEL } from "@/lib/server-utils";
 import { ALL_SIZES, ART_KINDS, FLOW, type Order } from "@/lib/types";
 
@@ -133,6 +144,7 @@ const GETS: Record<string, (q: URLSearchParams) => unknown> = {
       user: {
         id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, blocked: u.blocked, createdAt: u.createdAt, lastActiveAt: u.lastActiveAt,
         coins: u.coins ?? 0, dob: u.dob, city: u.city, addresses: u.addresses, member: activePlan(d, u)?.name ?? null,
+        crm: u.crm ? { ...u.crm, notes: (u.crm.notes ?? []).slice(0, 5) } : null,
       },
       tier: tierOf(spend, d.retention.tiers).tier,
       stats: {
@@ -151,6 +163,7 @@ const GETS: Record<string, (q: URLSearchParams) => unknown> = {
       coupons: [...d.coupons].sort((a, b) => Number(b.active) - Number(a.active)).map((c) => ({ ...c, userIds: undefined, personal: !!c.userIds?.length })),
       flash: d.products.filter((p) => flashActive(p)).map((p) => ({ id: p.id, name: p.name, image: p.colors[0]?.images[0], percent: p.flashSale!.percent, endsAt: p.flashSale!.endsAt })),
       products: d.products.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, image: p.colors[0]?.images[0], price: p.price })),
+      campaigns: d.campaigns.slice(0, 20),
     };
   },
 
@@ -173,6 +186,13 @@ const GETS: Record<string, (q: URLSearchParams) => unknown> = {
   brand() {
     return { brand: db().brand, fonts: Object.fromEntries(Object.entries(FONT_PRESETS).map(([k, v]) => [k, v.label])) };
   },
+
+  retention: () => retentionData(),
+  membership: () => membershipData(),
+  analytics: (q) => analyticsData(q),
+  database: () => databaseData(),
+  delivery: () => deliveryData(),
+  crm: () => crmData(),
 
   riders() {
     const d = db();
@@ -210,7 +230,13 @@ const POSTS = {
   addTrackingCheckpoint: AA.addTrackingCheckpoint, setUserBlocked: AA.setUserBlocked, setUserRole: AA.setUserRole,
   adminReplyTicket: AA.adminReplyTicket, saveCoupon: AA.saveCoupon, setCouponActive: AA.setCouponActive, deleteCoupon: AA.deleteCoupon,
   createFlashSale: AA.createFlashSale, endFlashSale: AA.endFlashSale, sendCampaign: AA.sendCampaign,
-  adjustCoins, sendPersonalCoupon: AX.sendPersonalCoupon, createDeliveryPartner: AX.createDeliveryPartner, setRiderCity: AX.setRiderCity,
+  adjustCoins: RA.adjustCoins, sendPersonalCoupon: AX.sendPersonalCoupon, createDeliveryPartner: AX.createDeliveryPartner, setRiderCity: AX.setRiderCity,
+  bulkImportProducts: AA.bulkImportProducts,
+  saveMembership: AX.saveMembership, extendMembership: AX.extendMembership, cancelMembership: AX.cancelMembership,
+  saveDeliverySettings: AX.saveDeliverySettings,
+  saveRetentionSettings: RA.saveRetentionSettings, sendSegmentOffer: RA.sendSegmentOffer, remindAbandonedCarts: RA.remindAbandonedCarts,
+  ...CRM_CAMPAIGN, ...CRM_META, ...CRM_SETTINGS, ...CRM_WHATSAPP,
+  ...CRM_SOCIAL, uploadPostMedia: (i: FormInput) => CRM_SOCIAL.uploadPostMedia(toForm(i)),
 } as Record<string, (...args: never[]) => Promise<unknown>>;
 
 async function admin() {

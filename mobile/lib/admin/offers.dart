@@ -248,6 +248,7 @@ class _AdminOffersState extends State<AdminOffers> {
         }
       ]);
       if (mounted) toast(context, 'Sent to ${r?['reach'] ?? 0} people');
+      _reload();
     } catch (e) {
       if (mounted) toast(context, '$e');
     }
@@ -364,6 +365,18 @@ class _AdminOffersState extends State<AdminOffers> {
                           },
                         ),
                       ]),
+                    ),
+                ]),
+                Section(title: 'Notification history', children: [
+                  if ((d['campaigns'] as List? ?? []).isEmpty)
+                    Text('No campaigns sent yet.', style: t.bodySmall),
+                  for (final c in d['campaigns'] as List? ?? [])
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('${c['title']}'),
+                      subtitle: Text(
+                          '${c['body'] ?? ''}\n${fmtDateTime(c['sentAt'])} · ${c['audience']} · ${c['reach']} reached'),
+                      isThreeLine: true,
                     ),
                 ]),
               ]);

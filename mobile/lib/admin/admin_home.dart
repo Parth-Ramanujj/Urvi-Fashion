@@ -4,7 +4,12 @@ import '../api.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'common.dart';
+import 'analytics.dart';
+import 'crm.dart';
+import 'database.dart';
+import 'membership.dart';
 import 'offers.dart';
+import 'retention.dart';
 import 'orders.dart';
 import 'people.dart';
 import 'products.dart';
@@ -29,7 +34,12 @@ class _AdminHomeState extends State<AdminHome> {
       (Icons.category_outlined, 'Categories', const AdminCategories()),
       (Icons.view_carousel_outlined, 'Banners', const AdminBanners()),
       (Icons.people_outline, 'Customers', const AdminCustomers()),
-      (Icons.local_offer_outlined, 'Offers', const AdminOffers()),
+      (Icons.local_offer_outlined, 'Marketing', const AdminOffers()),
+      (Icons.loyalty_outlined, 'Retention', const AdminRetention()),
+      (Icons.workspace_premium_outlined, 'Membership', const AdminMembership()),
+      (Icons.insights_outlined, 'Analytics', const AdminAnalytics()),
+      (Icons.storage_outlined, 'Database', const AdminDatabase()),
+      (Icons.forum_outlined, 'CRM & WhatsApp', const AdminCrm()),
       (Icons.support_agent, 'Support', const AdminSupport()),
       (Icons.delivery_dining_outlined, 'Riders', const AdminRiders()),
       (Icons.palette_outlined, 'Branding', const AdminBranding()),
