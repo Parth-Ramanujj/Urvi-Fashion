@@ -9,8 +9,11 @@ import { useAct } from "../_ui";
 import type { CrmData } from "./types";
 import { ago } from "./ui-utils";
 
-export function InboxView({ data }: { data: CrmData }) {
-  const [channelFilter, setChannelFilter] = useState<"all" | "whatsapp" | "instagram" | "facebook">("all");
+type Channel = "whatsapp" | "instagram" | "facebook";
+
+/** One inbox for every channel; pass channel to show a single platform (Social section). */
+export function InboxView({ data, channel }: { data: CrmData; channel?: Channel }) {
+  const [channelFilter, setChannelFilter] = useState<"all" | Channel>(channel ?? "all");
   const [q, setQ] = useState("");
   const [wa, setWa] = useState<{ to: string; name: string } | null>(null);
   const [social, setSocial] = useState<{ accountId?: string; threadId: string; platform: "instagram" | "facebook"; name: string } | null>(null);
@@ -51,18 +54,18 @@ export function InboxView({ data }: { data: CrmData }) {
     <div className="space-y-4">
       <div className="card flex flex-wrap items-center justify-between gap-2 p-3">
         <div className="flex flex-wrap gap-1.5">
-          {(["all", "whatsapp", "instagram", "facebook"] as const).map((ch) => (
+          {!channel && (["all", "whatsapp", "instagram", "facebook"] as const).map((ch) => (
             <button key={ch} onClick={() => setChannelFilter(ch)} className={`chip capitalize ${channelFilter === ch ? "chip-on" : ""}`}>
               {ch === "all" ? `All (${data.conversations.length + data.threads.length})` : ch}
             </button>
           ))}
         </div>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search unified inbox..." className="input w-full py-1.5 text-sm sm:w-64" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search chats…" className="input w-full py-1.5 text-sm sm:w-64" />
       </div>
 
       <section className="card overflow-hidden">
         {unified.length === 0 ? (
-          <p className="p-8 text-center text-sm text-zinc-500">No conversations match this filter. Connect WhatsApp or Instagram in Settings / Social.</p>
+          <p className="p-8 text-center text-sm text-zinc-500">No chats here yet. They appear as soon as a customer writes to you.</p>
         ) : (
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {unified.map((item) => {
@@ -104,24 +107,26 @@ export function InboxView({ data }: { data: CrmData }) {
         </form>
       </Modal>
 
-      <div className="card p-4">
-        <h2 className="mb-1 font-semibold">Broadcast to social inbox</h2>
-        <p className="mb-3 text-xs text-zinc-500">Messages everyone who wrote to you on Instagram or Facebook in the last 24 hours (Meta rule).</p>
-        <BroadcastForm onDone={(n) => toast(n)} />
-      </div>
+      {channel !== "whatsapp" && (
+        <div className="card p-4">
+          <h2 className="mb-1 font-semibold">Broadcast to social inbox</h2>
+          <p className="mb-3 text-xs text-zinc-500">Messages everyone who wrote to you on Instagram or Facebook in the last 24 hours (Meta rule).</p>
+          <BroadcastForm only={channel} onDone={(n) => toast(n)} />
+        </div>
+      )}
     </div>
   );
 }
 
-function BroadcastForm({ onDone }: { onDone: (msg: string) => void }) {
+function BroadcastForm({ onDone, only }: { onDone: (msg: string) => void; only?: "instagram" | "facebook" }) {
   const { pending, act } = useAct();
-  const [platform, setPlatform] = useState<"instagram" | "facebook">("instagram");
+  const [platform, setPlatform] = useState<"instagram" | "facebook">(only ?? "instagram");
   const [text, setText] = useState("");
   const [confirm, setConfirm] = useState(false);
   return (
     <form onSubmit={(e) => { e.preventDefault(); act(() => broadcastSocialMessages({ platform, text, confirm }), undefined, (r) => { setText(""); setConfirm(false); onDone(`Broadcast: ${r.sent} sent · ${r.failed} failed`); }); }} className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <select value={platform} onChange={(e) => setPlatform(e.target.value as "instagram" | "facebook")} className="input w-auto py-1.5 text-sm"><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select>
+        {!only && <select value={platform} onChange={(e) => setPlatform(e.target.value as "instagram" | "facebook")} aria-label="Platform" className="input w-auto py-1.5 text-sm"><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select>}
         <input value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} placeholder="Diwali offer: 20% off today only!" className="input min-w-48 flex-1 py-1.5 text-sm" required />
         <button disabled={pending || !confirm} className="btn-brand px-3 py-1.5 text-xs">Broadcast</button>
       </div>

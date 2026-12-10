@@ -15,12 +15,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const badges = {
     "/admin/orders": d.orders.filter((o) => ["placed", "return_requested", "exchange_requested"].includes(o.status)).length,
     "/admin/support": d.tickets.filter((t) => t.status === "open").length,
+    // AI drafts and posts waiting for an approval.
+    "/admin/social": (d.integrationMessages ?? []).filter((m) => m.status === "review").length + (d.integrations?.social.posts ?? []).filter((p) => p.status === "pending").length,
   };
   const logo = <Link href="/admin"><Logo className="text-xl" suffix={<span className="font-sans text-xs font-semibold uppercase tracking-wider text-zinc-400">admin</span>} /></Link>;
   return (
     <div className="min-h-dvh bg-zinc-50 dark:bg-zinc-950 lg:flex">
       {/* Phone & tablet: slim top bar; pages are reached from the bottom tabs. */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-zinc-200 bg-white/90 px-4 py-3 backdrop-blur sm:px-6 lg:hidden dark:border-zinc-800 dark:bg-zinc-900/90">
+      <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-zinc-200 bg-white/90 px-4 py-3 backdrop-blur sm:px-6 lg:hidden dark:border-zinc-800 dark:bg-zinc-900/90">
         {logo}
         <div className="flex items-center gap-2">
           <SearchButton compact />
@@ -30,7 +32,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
       </header>
       {/* Desktop: fixed-height sidebar with its own scroll. */}
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 lg:flex">
+      <aside className="no-print sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 lg:flex">
         <div className="px-6 py-5">{logo}</div>
         <AdminNav badges={badges} />
         <div className="space-y-2 border-t border-zinc-200 p-3 dark:border-zinc-800">
@@ -44,7 +46,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {/* Grid items default to min-width:auto, so a wide table would stretch the whole page; min-w-0 keeps it inside its own scroller. */}
       <div className="min-w-0 flex-1">
         {/* Desktop: search and the most used actions stay in reach on every page. */}
-        <div className="sticky top-0 z-30 hidden items-center gap-3 border-b border-zinc-200 bg-zinc-50/90 px-8 py-3 backdrop-blur lg:flex dark:border-zinc-800 dark:bg-zinc-950/90">
+        <div className="no-print sticky top-0 z-30 hidden items-center gap-3 border-b border-zinc-200 bg-zinc-50/90 px-8 py-3 backdrop-blur lg:flex dark:border-zinc-800 dark:bg-zinc-950/90">
           <SearchButton />
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />

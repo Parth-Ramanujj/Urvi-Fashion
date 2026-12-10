@@ -1,15 +1,16 @@
 import "server-only";
 import { createHmac, randomBytes } from "node:crypto";
 import { after } from "next/server";
-import { ensureIntegrations, matchAutoReply, matchSocialRule, phoneDigits, queueAutomation, queueMessage, renderTemplate, storeUrl } from "./automation-core";
+import { ensureIntegrations, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, storeUrl } from "./automation-core";
 import { safeEqual } from "./crypto";
 import { db, mutate } from "./db";
 import { rawIntegrations, socialConfigured, whatsappConfigured } from "./integration-settings";
 import { sendMetaEvent, type MetaEventInput } from "./meta";
-import {
-  likeComment, metaErrorText, privateReply, publishPost, replyToComment, sendSocialMessage, sendWhatsAppTemplate, sendWhatsAppText, transientMetaError,
-} from "./meta-messaging";
+import { classifyComment } from "./ig-core";
+import { metaErrorText, sendWhatsAppTemplate, sendWhatsAppText, transientMetaError } from "./meta-messaging";
+import { agentState, commentAgent, dmAgent, publishSocial, saveStoryInsights, setPost, syncInstagram } from "./social-agent";
 import type { DB, IntegrationMessage, SocialPost } from "./types";
+
 
 /* ---------------- Outbound delivery ---------------- */
 const STALE_CLAIM_MS = 120_000;
@@ -136,10 +137,6 @@ const arr = (v: unknown): Obj[] => (Array.isArray(v) ? v.map(obj) : []);
 const txt = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
 const DAY = 86_400_000;
 
-/** Social reply text: {username} plus the usual {{first}} / {{brand}} / {{link}}. */
-const socialText = (template: string, username: string) =>
-  renderTemplate(template.replace(/\{username\}/g, username), { username, name: username, first: username, brand: db().brand?.name ?? "", link: storeUrl("/") });
-
 export async function processMetaWebhook(body: unknown): Promise<WebhookResult> {
   const b = obj(body);
   const result: WebhookResult = { inbound: 0, replies: 0, statuses: 0, comments: 0 };
@@ -169,7 +166,9 @@ export async function processMetaWebhook(body: unknown): Promise<WebhookResult> 
       for (const change of arr(entry.changes)) {
         const v = obj(change.value);
         const from = obj(v.from);
-        if (platform === "instagram" && change.field === "comments") {
+        if (platform === "instagram" && change.field === "story_insights") {
+          await saveStoryInsights(v);
+        } else if (platform === "instagram" && change.field === "comments") {
           if (await handleComment("instagram", txt(v.id), txt(v.text), txt(from.id), txt(from.username))) result.comments++;
         } else if (platform === "facebook" && change.field === "feed" && v.item === "comment" && v.verb === "add") {
           if (await handleComment("facebook", txt(v.comment_id), txt(v.message), txt(from.id), txt(from.name))) result.comments++;
@@ -261,100 +260,45 @@ async function handleSocialDm(platform: "instagram" | "facebook", accountId: str
     return { repliedRecently: (d.integrationMessages ?? []).some((x) => x.direction === "out" && x.threadId === sender && !!x.automation && x.createdAt >= dayAgo) };
   });
   if (!stored) return { inbound: false, reply: false };
-  if (!s.social.enabled || stored.repliedRecently || !socialConfigured(s)) return { inbound: true, reply: false };
-  const rule = matchSocialRule(s.social.rules, platform, "dms", text);
-  const template = rule ? rule.replyTemplates[Math.floor(Math.random() * rule.replyTemplates.length)] : s.social.autoReply ? s.social.defaultReply : "";
-  const reply = template ? socialText(template, "") : "";
-  if (!reply) return { inbound: true, reply: false };
-  try {
-    const res = await sendSocialMessage(sender, reply);
-    await mutate((d) => {
-      const out = queueMessage(d, { channel: platform, direction: "out", to: sender, body: reply, status: "sent", accountId, threadId: sender, providerId: res.id, automation: rule ? `social_rule:${rule.id}` : "social_auto_reply" });
-      out.sentAt = Date.now();
-      if (rule) bumpRule(d, rule.id);
-    });
-    return { inbound: true, reply: true };
-  } catch (e) {
-    // Keep the failure visible in the CRM, not only in server logs.
-    await mutate((d) => {
-      const out = queueMessage(d, { channel: platform, direction: "out", to: sender, body: reply, status: "failed", accountId, threadId: sender, automation: rule ? `social_rule:${rule.id}` : "social_auto_reply" });
-      out.error = metaErrorText(e).slice(0, 300);
-    });
-    return { inbound: true, reply: false };
-  }
+  if (!s.social.enabled || !socialConfigured(s)) return { inbound: true, reply: false };
+  return { inbound: true, reply: await dmAgent(platform, accountId, sender, text, stored.repliedRecently) };
 }
 
-function bumpRule(d: DB, id: string) {
-  const r = ensureIntegrations(d).social.rules.find((x) => x.id === id);
-  if (r) r.triggerCount = (r.triggerCount ?? 0) + 1;
-}
-
-/** Comment → public reply, optional private DM and (Facebook) like, following the first matching rule. */
+/** Store a new comment once, then let the comment agent decide (hide, hold, or reply by rule). */
 async function handleComment(platform: "instagram" | "facebook", commentId: string, text: string, fromId: string, username: string): Promise<boolean> {
   const s = rawIntegrations();
   if (!commentId || !text || fromId === s.social.pageId || (!!s.social.igUserId && fromId === s.social.igUserId)) return false;
   const fresh = await mutate((d) => {
     if ((d.integrationMessages ?? []).some((x) => x.direction === "in" && x.providerId === commentId)) return false;
-    queueMessage(d, { channel: platform, direction: "in", from: fromId, contactName: username, body: text, status: "received", threadId: commentId, providerId: commentId, automation: "comment" });
+    queueMessage(d, { channel: platform, direction: "in", from: fromId, contactName: username, body: text, status: "received", threadId: commentId, providerId: commentId, automation: "comment" }).label = classifyComment(text);
     return true;
   });
-  if (!fresh || !s.social.enabled || !socialConfigured(s)) return fresh;
-  const rule = matchSocialRule(s.social.rules, platform, "comments", text);
-  if (!rule) return true;
-  const log: { body: string; error?: string; automation: string }[] = [];
-  const attempt = async (automation: string, body: string, fn: () => Promise<unknown>) => {
-    try {
-      await fn();
-      log.push({ automation, body });
-    } catch (e) {
-      log.push({ automation, body, error: metaErrorText(e) });
-    }
-  };
-  const reply = rule.replyTemplates.length ? socialText(rule.replyTemplates[Math.floor(Math.random() * rule.replyTemplates.length)], username) : "";
-  if (reply) await attempt(`comment_reply:${rule.id}`, reply, () => replyToComment(platform, commentId, reply));
-  const dm = rule.autoDm && rule.autoDmTemplate ? socialText(rule.autoDmTemplate, username) : "";
-  if (dm) await attempt(`comment_dm:${rule.id}`, dm, () => privateReply(commentId, dm));
-  // Instagram's API cannot like comments, so auto-like only acts on Facebook.
-  if (rule.autoLike && platform === "facebook") await attempt(`comment_like:${rule.id}`, "👍 Liked comment", () => likeComment(platform, commentId));
-  await mutate((d) => {
-    for (const l of log) {
-      const m = queueMessage(d, { channel: platform, direction: "out", to: fromId, body: l.body, status: l.error ? "failed" : "sent", threadId: commentId, automation: l.automation });
-      if (l.error) m.error = l.error;
-      else m.sentAt = Date.now();
-    }
-    bumpRule(d, rule.id);
-  });
-  return true;
+  if (fresh && s.social.enabled && socialConfigured(s)) await commentAgent(platform, commentId, text, fromId, username);
+  return fresh;
 }
 
 /* ---------------- Scheduled posts ---------------- */
 /** Publish posts whose schedule time has passed. Claims each post first so two cron runs never double-post. */
 export async function publishDuePosts(): Promise<number> {
+  if (agentState().paused) return 0; // scheduled posts wait until the agent is resumed
   const due = await mutate((d) => {
     const s = ensureIntegrations(d);
     const now = Date.now();
-    const list = s.social.posts.filter((p) => (p.status === "scheduled" && (p.scheduledAt ?? 0) <= now) || (p.status === "publishing" && now - (p.scheduledAt ?? 0) > 15 * 60_000 && !p.providerId));
-    for (const p of list) p.status = "publishing";
+    // A post stuck in "publishing" is resumed: after a minute while Instagram processes its container, otherwise after 15.
+    const stale = (p: SocialPost) => p.status === "publishing" && !p.providerId && now - (p.claimedAt ?? p.scheduledAt ?? 0) > (p.containerId ? 60_000 : 15 * 60_000);
+    const list = s.social.posts.filter((p) => (p.status === "scheduled" && (p.scheduledAt ?? 0) <= now) || stale(p));
+    for (const p of list) { p.status = "publishing"; p.claimedAt = now; }
     return list.map((p) => ({ ...p }));
   });
   let n = 0;
   for (const p of due) {
     try {
-      const res = await publishPost(p.platform, p.caption, p.mediaUrl);
-      await setPost(p.id, { status: "published", publishedAt: Date.now(), providerId: res.id, error: undefined });
-      n++;
+      if ((await publishSocial(p, "agent")) === "published") n++;
     } catch (e) {
       await setPost(p.id, { status: "failed", error: metaErrorText(e).slice(0, 300) });
     }
   }
   return n;
-}
-
-export async function setPost(id: string, patch: Partial<SocialPost>) {
-  await mutate((d) => {
-    const p = ensureIntegrations(d).social.posts.find((x) => x.id === id);
-    if (p) Object.assign(p, patch);
-  });
 }
 
 /* ---------------- Scheduled jobs ---------------- */
@@ -390,7 +334,9 @@ export async function runIntegrationCron() {
   const abandoned = await queueAbandonedCarts();
   const delivery = await deliverQueuedMessages(50);
   const posts = await publishDuePosts();
-  return { abandoned, ...delivery, posts };
+  // Instagram insights are best-effort: a Meta error here must not stop message delivery.
+  const insights = await syncInstagram().then((r) => r?.media ?? 0).catch((e) => { console.error("[instagram sync]", metaErrorText(e)); return 0; });
+  return { abandoned, ...delivery, posts, insights };
 }
 
 /** Fire a Meta Purchase event without delaying the order response. */

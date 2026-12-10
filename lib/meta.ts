@@ -1,6 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { phoneDigits } from "./automation-core";
+import { appSecretProof } from "./crypto";
+import { backoffMs, retryable, usagePct } from "./ig-core";
 import { rawIntegrations } from "./integration-settings";
 
 /*
@@ -65,10 +67,39 @@ export const metaAdsConfigured = () => {
 
 const sha256 = (v: string) => createHash("sha256").update(v.trim().toLowerCase()).digest("hex");
 
-export async function graph<T>(path: string, init: { token: string; method?: "GET" | "POST"; query?: Record<string, string>; body?: unknown }): Promise<T> {
+let usage = { pct: 0, at: 0 };
+/** True while Meta's rate-limit headers last reported usage above 75%. Background jobs and automation back off. */
+export const metaBusy = () => usage.pct > 75 && Date.now() - usage.at < 10 * 60_000;
+
+export interface GraphInit {
+  token: string;
+  method?: "GET" | "POST";
+  query?: Record<string, string>;
+  body?: unknown;
+  /** Sign the call with appsecret_proof (needs the app secret saved in Settings). */
+  proof?: boolean;
+  /** Extra tries for throttling / temporary errors. Only for reads: a retried POST could act twice. */
+  retry?: number;
+}
+
+export async function graph<T>(path: string, init: GraphInit): Promise<T> {
   const c = metaConfig();
   const q = new URLSearchParams({ ...(init.query ?? {}), access_token: init.token });
+  const secret = init.proof ? rawIntegrations().meta.appSecret : "";
+  if (secret) q.set("appsecret_proof", appSecretProof(init.token, secret));
   const url = `https://graph.facebook.com/${c.version}/${path.replace(/^\/+/, "")}?${q}`;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await graphOnce<T>(url, init);
+    } catch (e) {
+      const code = e instanceof MetaError ? e.code : 0;
+      if (attempt >= (init.retry ?? 0) || !retryable(code)) throw e;
+      await new Promise((r) => setTimeout(r, backoffMs(attempt)));
+    }
+  }
+}
+
+async function graphOnce<T>(url: string, init: GraphInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -81,6 +112,8 @@ export async function graph<T>(path: string, init: { token: string; method?: "GE
   } catch {
     throw new MetaError("Could not reach the Meta Graph API.", 0);
   }
+  const pct = usagePct(res.headers.get("x-app-usage"), res.headers.get("x-business-use-case-usage"));
+  if (pct || Date.now() - usage.at > 10 * 60_000) usage = { pct, at: Date.now() };
   const data = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
     const err = (data as { error?: { message?: string; code?: number } } | null)?.error;

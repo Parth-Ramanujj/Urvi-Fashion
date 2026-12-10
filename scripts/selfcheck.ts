@@ -5,11 +5,12 @@ import { recommendSize } from "../lib/sizes.ts";
 import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, lifetimeSpend, maxRedeemable, migrate, spendByUser, tierOf } from "../lib/retention-core.ts";
 import { deliveryFor } from "../lib/delivery.ts";
 import { brandCss, isCoord, isGa4, isPin, palette, verificationCodeOf } from "../lib/brand.ts";
-import { asciiDigits, hashPassword, verifyPassword, verifyPasswordAsync } from "../lib/crypto.ts";
+import { appSecretProof, asciiDigits, hashPassword, verifyPassword, verifyPasswordAsync } from "../lib/crypto.ts";
 import { applyAdminReset, buildBlankSeed, buildSeed } from "../lib/seed.ts";
 import { diff, fromSnapshot, snapshotOf, toRows, writePlan } from "../lib/store-diff.ts";
 import { change, dashboardStats, startOfDay } from "../app/admin/dashboard.ts";
 import { toCsv } from "../lib/csv.ts";
+import { backoffMs, buildReport, classifyComment, engagementRate, fitCaption, insightsStale, isSensitive, metricsFor, needsPartnershipLabel, nextSlot, outboundGate, parseEvents, retryable, unverifiedNumbers, usagePct, wantsHuman, wantsStop } from "../lib/ig-core.ts";
 import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "../lib/local-terms.ts";
 import { DEFAULT_AUTO_REPLY_RULES, ensureIntegrations, mergeIntegrationDefaults, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, matchSocialRule, templateRef, whatsappChatId } from "../lib/automation-core.ts";
 
@@ -272,6 +273,75 @@ assert.ok(shopSearchTerms("Harij", "હારીજ").includes("kapda ni dukan h
   assert.equal(dashboardStats(d, "today", now).kpis.orders.value, 0);
   assert.deepEqual([change({ value: 5, prev: 0 }), change({ value: 0, prev: 0 })], [null, 0]);
   assert.equal(toCsv(["a"], [['=1+1 "x"'], [5]]), '"a"\r\n"\'=1+1 ""x"""\r\n"5"');
+}
+
+// Social agent safety rails: outbound gate, 24-hour window, comment triage, rate limits, reports
+{
+  const now = Date.parse("2026-12-10T12:00:00+05:30"), H = 3_600_000;
+  const g = { paused: false, dryRun: false, sentToday: 0, cap: 200, now };
+  assert.deepEqual(outboundGate(g), { mode: "live" });
+  assert.equal(outboundGate({ ...g, dryRun: true }).mode, "dry-run");
+  assert.equal(outboundGate({ ...g, paused: true, dryRun: true }).reason, "Agent is paused"); // kill switch wins over everything
+  assert.equal(outboundGate({ ...g, lastInboundAt: now - 23 * H }).mode, "live");
+  assert.equal(outboundGate({ ...g, lastInboundAt: now - 24 * H }).mode, "blocked"); // window closed: never sent, not even in dry run
+  assert.equal(outboundGate({ ...g, dryRun: true, lastInboundAt: now - 25 * H }).mode, "blocked");
+  assert.equal(outboundGate({ ...g, sentToday: 200 }).mode, "blocked");
+  assert.equal(outboundGate({ ...g, busy: true }).mode, "blocked");
+
+  assert.ok(!metricsFor("REELS").includes("follows") && metricsFor("FEED").includes("follows")); // Meta rejects follows on reels
+  assert.deepEqual(metricsFor("CAROUSEL_ALBUM"), metricsFor("FEED"));
+  for (const p of ["FEED", "REELS", "STORY"]) {
+    assert.ok(!metricsFor(p).some((m) => ["impressions", "plays", "video_views", "clips_replays_count"].includes(m))); // deprecated
+    assert.ok(metricsFor(p, true).every((m) => metricsFor(p).includes(m)));
+  }
+  assert.equal(engagementRate({}), null); // no reach is "no data", not 0%
+  assert.equal(engagementRate({ reach: 200, likes: 10, comments: 5, shares: 3, saved: 2 }), 10);
+  assert.equal(insightsStale(undefined, now), true);
+  assert.equal(insightsStale({ timestamp: now - H, fetchedAt: now - H }, now), false);
+
+  assert.deepEqual(["fuck this", "check my profile https://x.co", "worst quality, want refund", "pp please", "so happy", "Is this cotton?", "wow 😍"].map(classifyComment),
+    ["abusive", "spam", "complaint", "lead", "other", "question", "compliment"]);
+  assert.deepEqual([isSensitive("I will go to consumer forum"), isSensitive("refund my money"), isSensitive("price?")], [true, true, false]);
+  assert.deepEqual([wantsStop("STOP"), wantsStop("nonstop offers"), wantsHuman("talk to a human please"), wantsHuman("humanity")], [true, false, true, false]);
+  assert.deepEqual([needsPartnershipLabel("Collab with @x #ad"), needsPartnershipLabel("New kurti in stock")], [true, false]);
+
+  assert.equal(usagePct('{"call_count":10,"total_time":80,"total_cputime":5}', null), 80);
+  assert.equal(usagePct(null, '{"123":[{"type":"messaging","call_count":90,"total_cputime":1,"total_time":2,"estimated_time_to_regain_access":500}]}'), 90);
+  assert.equal(usagePct("not json", null), 0);
+  assert.deepEqual([4, 17, 32, 613, 429, 503, 100, 190, 10].map(retryable), [true, true, true, true, true, true, false, false, false]);
+  assert.deepEqual([backoffMs(0, 0), backoffMs(0, 1), backoffMs(2, 1), backoffMs(10, 1)], [500, 1000, 4000, 30_000]);
+  assert.match(appSecretProof("token", "secret"), /^[0-9a-f]{64}$/);
+  assert.notEqual(appSecretProof("token", "secret"), appSecretProof("token", "other"));
+
+  const post = (id: string, at: string, product: string, metrics: Record<string, number>) => ({ id, product, timestamp: Date.parse(at), metrics, fetchedAt: now });
+  const media = [
+    post("a", "2026-12-08T19:00:00+05:30", "FEED", { reach: 1000, likes: 50, views: 1500, total_interactions: 100 }),
+    post("b", "2026-12-09T09:00:00+05:30", "REELS", { reach: 400, likes: 80, total_interactions: 100 }),
+    post("p", "2026-11-30T12:00:00+05:30", "FEED", { reach: 500, total_interactions: 25 }),
+    post("s", "2026-12-09T10:00:00+05:30", "STORY", { reach: 9999 }),
+  ];
+  const r = buildReport([{ date: "2026-12-01", followers: 900, mediaCount: 1, metrics: {} }, { date: "2026-12-10", followers: 1000, mediaCount: 3, metrics: {} }], media, 7, now);
+  assert.deepEqual(r.kpis.followers, { value: 1000, prev: 900, changePct: 11.1 });
+  assert.deepEqual(r.kpis.posts, { value: 2, prev: 1, changePct: 100 }); // stories are not posts
+  assert.deepEqual(r.kpis.reach, { value: 1400, prev: 500, changePct: 180 });
+  assert.deepEqual(r.kpis.views, { value: 1500, prev: null, changePct: null }); // no data stays null, never 0
+  assert.deepEqual([r.top.likes[0].id, r.top.reach[0].id, r.top.saved.length], ["b", "a", 0]);
+  assert.deepEqual([r.bestType, r.bestDay, r.bestHour], ["REELS", "Tuesday", 19]);
+  assert.equal(buildReport([], [], 30, now).kpis.reach.value, null);
+  assert.equal(nextSlot(19, now), Date.parse("2026-12-10T19:00:00+05:30"));
+  assert.equal(nextSlot(12, now), Date.parse("2026-12-11T12:00:00+05:30")); // less than an hour away → tomorrow
+
+  assert.deepEqual(unverifiedNumbers("Reach grew to 1,400 with 25% engagement and 99 saves", { reach: 1400, eng: 25 }), ["99"]); // invented number is caught
+  assert.deepEqual(parseEvents("01-26 Republic Day\n2027-03-04 Holi\nnot a date\n2026-11-08 Diwali", 2026), [{ date: "2026-01-26", name: "Republic Day" }, { date: "2026-11-08", name: "Diwali" }]);
+  assert.equal(fitCaption("Hi ", ["new arrival!", "new arrival!", "#kurti"]), "Hi\n\n#newarrival #kurti");
+  assert.equal(fitCaption("x".repeat(3000), ["a"]).length, 2200);
+
+  const fresh = mergeIntegrationDefaults(undefined);
+  assert.deepEqual([fresh.social.agent.paused, fresh.social.agent.dryRun, fresh.social.agent.requireApproval, fresh.social.agent.aiReplies], [false, true, true, false]); // new store: nothing goes out by itself
+  const live = structuredClone(fresh);
+  live.social.pageToken = "tok";
+  delete (live.social as { agent?: unknown }).agent;
+  assert.equal(mergeIntegrationDefaults(live).social.agent.dryRun, false); // a store that was already live keeps working after the update
 }
 
 console.log("selfcheck: all passed");

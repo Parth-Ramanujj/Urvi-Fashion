@@ -32,6 +32,7 @@ export function metaErrorText(e: unknown): string {
     return "This customer hasn't messaged you in 24 hours. Choose an approved WhatsApp template to message them.";
   }
   if (e.code === 0 && /reach/i.test(m)) return "Could not reach Meta. Check the internet connection and try again.";
+  if (/appsecret_proof/i.test(m)) return "The App Secret saved in CRM → Settings does not belong to the Meta app that created this token. Paste the App Secret of the same app.";
   if (e.code === 190) return "This access token has expired or is wrong. Create a new token in Meta and press Save & test again.";
   if (e.code === 10 || e.code === 200 || (e.code >= 200 && e.code < 300) || e.code === 3) {
     return "This token is missing a permission or the account isn't assigned to it. Open Setup guide step 5: assign the WhatsApp account, Page and Instagram to the system user, tick every listed permission, then generate a new token.";

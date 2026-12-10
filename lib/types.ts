@@ -209,6 +209,11 @@ export interface DB {
   analytics?: AnalyticsEvent[];
   integrations?: IntegrationSettings;
   integrationMessages?: IntegrationMessage[];
+  /** Every outbound social action (or blocked / dry-run attempt): who, what, when. */
+  socialAudit?: SocialAudit[];
+  socialLeads?: SocialLead[];
+  igDaily?: IgDaily[];
+  igMedia?: IgMedia[];
   /** HMAC of the last ADMIN_RESET_PASSWORD applied, so each value resets the password only once. */
   adminResetMark?: string;
 }
@@ -266,7 +271,10 @@ export interface IntegrationMessage {
   userId?: string;
   automation?: string;
   body: string;
-  status: "queued" | "sending" | "sent" | "failed" | "received" | "skipped";
+  /** "review" = an AI-drafted reply waiting for a person to approve it. */
+  status: "queued" | "sending" | "sent" | "failed" | "received" | "skipped" | "review";
+  /** Comment class set by the comment agent (question, complaint, spam…). */
+  label?: string;
   error?: string;
   providerId?: string;
   accountId?: string;
@@ -312,12 +320,99 @@ export interface SocialPost {
   platform: "instagram" | "facebook";
   caption: string;
   mediaUrl?: string;
-  status: "draft" | "scheduled" | "publishing" | "published" | "failed";
+  /** "pending" = waiting for approval before it may be scheduled or published. */
+  status: "draft" | "pending" | "scheduled" | "publishing" | "published" | "failed";
+  /** Instagram only; a single image when empty. */
+  mediaType?: "IMAGE" | "CAROUSEL" | "REELS" | "STORIES";
+  /** Extra carousel images (mediaUrl is the first). */
+  mediaUrls?: string[];
+  altText?: string;
+  /** Instagram container made for this post. Kept so a retry resumes it instead of posting twice. */
+  containerId?: string;
+  claimedAt?: number;
+  approvedBy?: string;
   scheduledAt?: number;
   publishedAt?: number;
   providerId?: string;
   error?: string;
   createdAt: number;
+}
+
+/** Safety rails and AI behaviour of the Instagram / Facebook agent. */
+export interface SocialAgentSettings {
+  /** Kill switch: no automatic reply, DM, hide or publish while true (env AGENT_PAUSED=true does the same). */
+  paused: boolean;
+  /** Log what would be sent instead of sending it. */
+  dryRun: boolean;
+  /** Claude answers DMs from the knowledge base. */
+  aiReplies: boolean;
+  /** Posts wait for an approval before they are scheduled or published. */
+  requireApproval: boolean;
+  /** Hide spam / abuse and hold complaints for a person. */
+  commentSafety: boolean;
+  /** Automatic DMs / comment replies allowed per 24 hours. */
+  dmCap: number;
+  replyCap: number;
+  /** Approved facts (prices, policies, FAQs). The AI may answer only from this. */
+  knowledgeBase: string;
+  brandVoice: string;
+  language: "gujlish" | "gujarati" | "hindi" | "english";
+  /** Festivals / sale days, one per line: "MM-DD Name" (every year) or "YYYY-MM-DD Name". */
+  events: string;
+  insightsAt?: number;
+  storiesAt?: number;
+}
+
+export interface SocialAudit {
+  id: string;
+  at: number;
+  /** Admin name, or "agent" for automation. */
+  actor: string;
+  action: string;
+  platform: "instagram" | "facebook" | "all";
+  target?: string;
+  detail?: string;
+  mode: "live" | "dry-run" | "blocked";
+  reason?: string;
+}
+
+export interface SocialLead {
+  /** platform:senderId */
+  id: string;
+  platform: "instagram" | "facebook";
+  threadId: string;
+  name?: string;
+  phone?: string;
+  requirement?: string;
+  status: "new" | "contacted" | "converted" | "lost";
+  hot?: boolean;
+  /** A person took over this chat: the agent stays silent. */
+  handoff?: boolean;
+  /** The customer asked us to stop automatic messages. */
+  optedOut?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** One row per day: follower count and the account's last-24-hour totals at the latest sync. */
+export interface IgDaily {
+  date: string;
+  followers: number;
+  mediaCount: number;
+  metrics: Record<string, number>;
+}
+
+export interface IgMedia {
+  id: string;
+  /** FEED | REELS | STORY (Meta's media_product_type). */
+  product: string;
+  mediaType?: string;
+  caption?: string;
+  permalink?: string;
+  timestamp: number;
+  /** Only the metrics Meta returned; a missing key means "no data", not zero. */
+  metrics: Record<string, number>;
+  fetchedAt: number;
 }
 
 export interface CrmProfile {
@@ -360,6 +455,7 @@ export interface IntegrationSettings {
     checkedAt?: number;
     rules: SocialRule[];
     posts: SocialPost[];
+    agent: SocialAgentSettings;
   };
   meta: {
     enabled: boolean;

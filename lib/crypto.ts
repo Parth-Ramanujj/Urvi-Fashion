@@ -53,6 +53,8 @@ function checkHash(pw: string, stored?: string) {
   }
 }
 
+/** Meta's appsecret_proof: HMAC-SHA256 of the access token keyed with the app secret, as hex. */
+export const appSecretProof = (token: string, secret: string) => createHmac("sha256", secret).update(token).digest("hex");
 export const hmac = (secret: string, data: string) => createHmac("sha256", secret).update(data).digest("base64url");
 
 export function safeEqual(a: string, b: string) {

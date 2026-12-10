@@ -124,6 +124,19 @@ export const DEFAULT_INTEGRATIONS: IntegrationSettings = {
     pageToken: "",
     rules: [],
     posts: [],
+    agent: {
+      paused: false,
+      dryRun: true,
+      aiReplies: false,
+      requireApproval: true,
+      commentSafety: true,
+      dmCap: 200,
+      replyCap: 200,
+      knowledgeBase: "",
+      brandVoice: "Warm, friendly and short. Like a helpful shop owner.",
+      language: "gujlish",
+      events: "01-01 New Year\n01-14 Uttarayan\n01-26 Republic Day\n02-14 Valentine's Day\n03-08 Women's Day\n08-15 Independence Day\n10-02 Gandhi Jayanti\n12-25 Christmas",
+    },
   },
   meta: {
     enabled: false,
@@ -157,6 +170,8 @@ export function mergeIntegrationDefaults(input?: Partial<IntegrationSettings> | 
       ...input.social,
       rules: Array.isArray(input.social.rules) ? input.social.rules : d.social.rules,
       posts: Array.isArray(input.social.posts) ? input.social.posts : d.social.posts,
+      // A store that was already connected before the agent existed keeps sending live; new stores start in dry run.
+      agent: { ...d.social.agent, ...(input.social.agent ?? { dryRun: !input.social.pageToken, requireApproval: !input.social.pageToken }) },
     };
   }
   if (input.meta) d.meta = { ...d.meta, ...input.meta };

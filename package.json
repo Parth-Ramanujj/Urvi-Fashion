@@ -10,6 +10,7 @@
     "reset": "node -e \"require('fs').rmSync('data',{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
     "@types/pg": "^8.23.1",
     "lucide-react": "^1.75.0",
     "mysql2": "^3.24.6",

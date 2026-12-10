@@ -6,7 +6,7 @@ import { crmData } from "./data";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "CRM & WhatsApp" };
 
-export default async function CrmPage() {
+export default async function CrmPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   await pageUser("/admin/crm", "admin"); // layouts don't re-run on client navigation, so each page guards itself
   const data = await crmData();
   const { settings } = data;
@@ -18,7 +18,7 @@ export default async function CrmPage() {
           {settings.whatsapp.configured ? "WhatsApp connected" : "WhatsApp not configured"}
         </span>
       </PageTitle>
-      <CrmUI data={data} />
+      <CrmUI data={data} tab={(await searchParams).tab} />
     </div>
   );
 }

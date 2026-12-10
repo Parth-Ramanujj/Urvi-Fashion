@@ -2,14 +2,14 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { BarChart3, Contact, FolderTree, Crown, Database, HeartHandshake, Images, LayoutDashboard, Palette, MapPinned, Megaphone, MessageSquare, MoreHorizontal, Package, ShoppingCart, Store, Users, X } from "lucide-react";
+import { BarChart3, Contact, FolderTree, Crown, Database, HeartHandshake, Images, LayoutDashboard, Palette, MapPinned, Megaphone, MessageSquare, MoreHorizontal, Package, Share2, ShoppingCart, Store, Users, X } from "lucide-react";
 import { useApp } from "@/components/Providers";
 
 type NavLink = readonly [href: string, label: string, icon: typeof Store];
 const GROUPS: [string, NavLink[]][] = [
   ["Overview", [["/admin", "Dashboard", LayoutDashboard], ["/admin/analytics", "Analytics", BarChart3]]],
   ["Sales", [["/admin/orders", "Orders", ShoppingCart], ["/admin/products", "Products", Package], ["/admin/categories", "Categories", FolderTree], ["/admin/delivery", "Delivery", MapPinned]]],
-  ["Customers", [["/admin/customers", "Customers", Users], ["/admin/retention", "Retention", HeartHandshake], ["/admin/membership", "Membership", Crown], ["/admin/support", "Support", MessageSquare], ["/admin/crm", "CRM", Contact]]],
+  ["Customers", [["/admin/customers", "Customers", Users], ["/admin/retention", "Retention", HeartHandshake], ["/admin/membership", "Membership", Crown], ["/admin/support", "Support", MessageSquare], ["/admin/crm", "CRM", Contact], ["/admin/social", "Social media", Share2]]],
   ["Store", [["/admin/marketing", "Marketing", Megaphone], ["/admin/branding", "Branding", Palette], ["/admin/banners", "Banners", Images], ["/admin/database", "Database", Database]]],
 ];
 const LINKS = GROUPS.flatMap(([, links]) => links);
@@ -55,7 +55,7 @@ export function AdminBottomNav({ badges = {} }: { badges?: NavBadges }) {
   const moreOn = rest.some(([h]) => isOn(path, h));
   return (
     <>
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-zinc-800 dark:bg-zinc-900/95" aria-label="Admin tabs">
+      <nav className="no-print fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-zinc-800 dark:bg-zinc-900/95" aria-label="Admin tabs">
         {LINKS.filter(([h]) => PRIMARY.includes(h)).map(([href, label, Icon]) => (
           <Link key={href} href={href} aria-current={isOn(path, href) ? "page" : undefined} className={`relative flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium ${isOn(path, href) ? "text-brand-600" : "text-zinc-500"}`}><Icon className="size-5" />{label}{badges[href] ? <span className="absolute right-[calc(50%-1.4rem)] top-1 min-w-4 rounded-full bg-brand-500 px-1 text-center text-[9px] font-bold leading-4 text-white">{badges[href] > 99 ? "99+" : badges[href]}</span> : null}</Link>
         ))}

@@ -168,6 +168,15 @@ export const MIGRATIONS: { version: number; name: string; up: (q: Q) => Promise<
       for (const ix of BASE_INDEXES.integrationMessages ?? []) await q.query(ix);
     },
   },
+  {
+    version: 6, name: "social agent: audit log, leads, instagram insights",
+    async up(q) {
+      for (const t of ["social_audit", "social_leads", "ig_daily", "ig_media"]) {
+        await q.query(`CREATE TABLE IF NOT EXISTS "${t}" (id VARCHAR(190) NOT NULL PRIMARY KEY, pos INT NOT NULL, data JSONB NOT NULL)`);
+        await q.query(`CREATE INDEX IF NOT EXISTS "ix_${t}_pos" ON "${t}" (pos)`);
+      }
+    },
+  },
 ];
 
 /** Apply pending migrations, once, even if several server processes start together. */

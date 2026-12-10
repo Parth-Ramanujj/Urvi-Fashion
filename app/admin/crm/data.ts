@@ -28,6 +28,8 @@ function chats(list: IntegrationMessage[]) {
       else if (m.createdAt > (repliedAt.get(phone) ?? 0)) c.unread++;
       wa.set(phone, c);
     } else if ((m.channel === "instagram" || m.channel === "facebook") && m.threadId) {
+      // A draft waiting for approval or a dry-run reply never reached the customer: not part of the chat yet.
+      if (m.status === "review" || m.status === "skipped") continue;
       const key = `${m.channel}:${m.threadId}`;
       const t = social.get(key) ?? { platform: m.channel, threadId: m.threadId, accountId: m.accountId, lastMessage: m.body, updatedAt: m.createdAt, unread: 0 };
       t.name ??= m.contactName;

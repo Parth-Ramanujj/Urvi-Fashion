@@ -1,10 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { Camera, LayoutDashboard, Megaphone, MessageCircle, Settings as SettingsIcon, Users, Zap } from "lucide-react";
 import { AdsPanel } from "./AdsPanel";
 import { AutomationPanel } from "./AutomationPanel";
 import { SettingsPanel } from "./SettingsPanel";
-import { SocialPanel } from "./SocialPanel";
 import type { CrmData } from "./types";
 import { CustomersView } from "./CustomersPanel";
 import { InboxView } from "./InboxPanel";
@@ -21,8 +21,8 @@ const TABS: [Tab, string, typeof LayoutDashboard][] = [
   ["settings", "Settings", SettingsIcon],
 ];
 
-export function CrmUI({ data }: { data: CrmData }) {
-  const [tab, setTab] = useState<Tab>("overview");
+export function CrmUI({ data, tab: first }: { data: CrmData; tab?: string }) {
+  const [tab, setTab] = useState<Tab>(TABS.find(([id]) => id === first)?.[0] ?? "overview");
   const { settings } = data;
   return (
     <div className="space-y-6">
@@ -46,7 +46,16 @@ export function CrmUI({ data }: { data: CrmData }) {
       {tab === "customers" && <CustomersView data={data} />}
       {tab === "inbox" && <InboxView data={data} />}
       {tab === "automations" && <AutomationPanel automations={settings.automations} rules={settings.whatsapp.rules} templates={data.templates} />}
-      {tab === "social" && <SocialPanel data={data} />}
+      {tab === "social" && (
+        <div className="card space-y-3 p-8 text-center">
+          <p className="font-semibold">Social media has its own section now</p>
+          <p className="mx-auto max-w-md text-sm text-zinc-500">Posts, comments, DMs, insights, reports and the AI agent of each account are together in one place.</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Link href="/admin/social?p=instagram" className="btn-brand">Open Instagram</Link>
+            <Link href="/admin/social?p=facebook" className="btn-ghost">Open Facebook</Link>
+          </div>
+        </div>
+      )}
       {tab === "ads" && <AdsPanel data={data} />}
       {tab === "settings" && <SettingsPanel data={data} />}
     </div>
