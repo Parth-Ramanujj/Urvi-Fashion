@@ -54,7 +54,7 @@ export function Planner({ posts, events, ai, onUse }: { posts: SocialPost[]; eve
             if (!date) return <div key={`blank-${i}`} />;
             const mine = posts.filter((p) => { const t = p.publishedAt ?? p.scheduledAt; return !!t && dayKey(new Date(t)) === date; });
             return (
-              <div key={date} className={`min-h-20 rounded-lg border p-1.5 ${date === today ? "border-brand-400 bg-brand-50/40 dark:bg-brand-950/20" : "border-zinc-100 dark:border-zinc-800"}`}>
+              <div key={date} className={`min-h-20 rounded-lg border p-1.5 ${date === today ? "border-brand-400 bg-brand-50/40 dark:bg-brand-500/10" : "border-zinc-100 dark:border-zinc-800"}`}>
                 <p className="mb-1 font-semibold text-zinc-500">{Number(date.slice(8))}</p>
                 {eventsOn.filter((e) => e.date === date).map((e) => <p key={e.name} className="mb-0.5 truncate rounded bg-amber-100 px-1 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" title={e.name}>{e.name}</p>)}
                 {mine.map((p) => <p key={p.id} className="mb-0.5 flex items-center gap-1 truncate" title={`${p.status}: ${p.caption}`}><span className={`size-1.5 shrink-0 rounded-full ${DOT[p.status]}`} /><span className="truncate">{p.caption || "Story"}</span></p>)}

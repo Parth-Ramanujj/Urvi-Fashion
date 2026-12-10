@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { Calendar, Check, Clock, ImagePlus, Pencil, Plus, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
+import { Calendar, Check, CircleDashed, Clapperboard, Clock, Image as ImageIcon, ImagePlus, Images, Pencil, Plus, Send, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { Modal } from "@/components/ui";
 import { useApp } from "@/components/Providers";
 import { generateCaptions } from "@/lib/crm/agent-actions";
@@ -211,19 +211,18 @@ function PostForm({ products, platform, studio, seed, onDone }: { products: CrmP
     mediaUrls: old?.mediaUrls ?? [],
     altText: old?.altText ?? "",
     scheduledAt: old?.scheduledAt && old.scheduledAt > Date.now() ? localTime(old.scheduledAt) : seed.when ?? "",
-    publishNow: false,
   });
   const set = (patch: Partial<typeof f>) => setF((prev) => ({ ...prev, ...patch }));
   const [topic, setTopic] = useState(seed.topic ?? "");
   const [prodId, setProdId] = useState("");
   const [tone, setTone] = useState<Tone>("trendy");
+  const [when, setWhen] = useState<"draft" | "schedule" | "now">(f.scheduledAt ? "schedule" : "draft");
   const [busy, setBusy] = useState<"" | "ai" | "img" | "upload">("");
   const [ai, setAi] = useState<{ captions: string[]; reel: { hook: string; scenes: string[]; onScreen: string[] } | null } | null>(null);
 
   const ig = platform === "instagram";
   const type = ig ? f.mediaType : "IMAGE";
   const prod = products.find((p) => p.id === prodId);
-  const going = f.publishNow || !!f.scheduledAt;
 
   const upload = async (file: Blob) => {
     setBusy("upload");
@@ -252,7 +251,7 @@ function PostForm({ products, platform, studio, seed, onDone }: { products: CrmP
     toast("3 captions ready: pick the one you like");
   };
 
-  const quickCaption = () => {
+  const quickCaption = (tone: Tone) => {
     const off = prod && prod.mrp > prod.price ? Math.round(((prod.mrp - prod.price) / prod.mrp) * 100) : 0;
     const title = prod ? prod.name : topic.trim() || "New Arrival Collection";
     const priceLine = prod ? `₹${prod.price}${off > 0 ? ` (${off}% OFF!)` : ""}` : "Special Launch Offer";
@@ -307,111 +306,218 @@ function PostForm({ products, platform, studio, seed, onDone }: { products: CrmP
     if (url) { set({ mediaUrl: url }); toast("Promo image attached"); }
   };
 
+  // Uploads one or many files; the first fills the main slot when empty, the rest become carousel slides.
+  const addFiles = async (files: File[]) => {
+    const urls: string[] = [];
+    for (const file of files.filter((x) => x.type.startsWith("image/"))) { const u = await upload(file); if (u) urls.push(u); }
+    if (!urls.length) return;
+    const all = [f.mediaUrl, ...f.mediaUrls, ...urls].filter(Boolean);
+    set(type === "CAROUSEL" ? { mediaUrl: all[0], mediaUrls: all.slice(1, 20) } : { mediaUrl: urls[0] });
+  };
+  const images = [f.mediaUrl, ...(type === "CAROUSEL" ? f.mediaUrls : [])].filter(Boolean);
+  const removeImage = (i: number) => {
+    const rest = images.filter((_, j) => j !== i);
+    set({ mediaUrl: rest[0] ?? "", mediaUrls: rest.slice(1) });
+  };
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (ig && !f.mediaUrl) return toast(type === "REELS" ? "Paste the public link of your reel video (MP4)" : "Instagram posts need an image: upload one or make a promo image", "err");
-    if (type === "CAROUSEL" && !f.mediaUrls.length) return toast("A carousel needs at least 2 images", "err");
+    if (ig && !f.mediaUrl) return toast(type === "REELS" ? "Paste the public link of your reel video (MP4)" : "Add a photo first (step 2)", "err");
+    if (type === "CAROUSEL" && !f.mediaUrls.length) return toast("A carousel needs at least 2 photos", "err");
+    if (type !== "STORIES" && !f.caption.trim()) return toast("Write a caption first (step 3)", "err");
+    if (when === "schedule" && !f.scheduledAt) return toast("Pick a date and time, or choose “Save as draft”", "err");
     act(() => publishSocialPost({
       id: old?.id, platform, caption: f.caption, mediaUrl: f.mediaUrl || undefined, mediaType: ig ? type : undefined, mediaUrls: f.mediaUrls, altText: f.altText,
-      scheduledAt: !f.publishNow && f.scheduledAt ? new Date(f.scheduledAt).toISOString() : undefined, publishNow: f.publishNow,
+      scheduledAt: when === "schedule" ? new Date(f.scheduledAt).toISOString() : undefined, publishNow: when === "now",
     }), undefined, (r) => { toast(RESULT[r.result] ?? "Saved"); onDone(); });
   };
 
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      {ig && (
-        <div>
-          <span className="label">What do you want to post?</span>
-          <div className="flex flex-wrap gap-1.5">
-            {(Object.keys(TYPE_LABEL) as (keyof typeof TYPE_LABEL)[]).map((t) => (
-              <button type="button" key={t} onClick={() => set({ mediaType: t })} aria-pressed={type === t} className={`chip ${type === t ? "chip-on" : ""}`}>{TYPE_LABEL[t]}</button>
-            ))}
-          </div>
-        </div>
-      )}
+  const types = ig ? (Object.keys(TYPE_INFO) as (keyof typeof TYPE_INFO)[]) : [];
+  const steps = ig ? 4 : 3;
+  const at = (n: number) => (ig ? n : n - 1);
+  const cta = pending ? "Saving…" : when === "draft" ? "Save as draft" : studio.requireApproval ? "Send for approval" : when === "now" ? "Publish now" : "Schedule post";
 
-      <div className="rounded-2xl border border-brand-200 bg-brand-50/40 p-3 dark:border-brand-900/40 dark:bg-brand-950/20">
-        <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300"><Wand2 className="size-3.5" />Let AI write it</p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <input value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={300} aria-label="What is the post about" placeholder="What is it about? e.g. Diwali kurti collection" className="input py-1.5 text-xs" />
-          <select value={prodId} onChange={(e) => setProdId(e.target.value)} aria-label="Product" className="input py-1.5 text-xs">
-            <option value="">No product</option>
-            {products.map((p) => <option key={p.id} value={p.id}>{p.name} (₹{p.price})</option>)}
-          </select>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={busy !== ""} onClick={writeWithAi} className="btn-primary px-3 py-1.5 text-xs"><Sparkles className="size-3.5" />{busy === "ai" ? "Writing…" : "Write 3 captions with AI"}</button>
-          <button type="button" onClick={quickCaption} className="btn-ghost px-3 py-1.5 text-xs">Quick caption</button>
-          <select value={tone} onChange={(e) => setTone(e.target.value as Tone)} aria-label="Quick caption style" className="input w-auto py-1.5 text-xs">
-            <option value="trendy">Trendy</option><option value="festive">Festive</option><option value="gujarati">Gujarati</option><option value="minimal">Minimal</option>
-          </select>
-          {type !== "REELS" && <button type="button" disabled={busy !== ""} onClick={makePoster} className="btn-ghost px-3 py-1.5 text-xs"><ImagePlus className="size-3.5" />{busy === "img" ? "Making…" : "Make promo image"}</button>}
-        </div>
-        {ai && (
-          <div className="mt-3 grid gap-2 sm:grid-cols-3">
-            {ai.captions.map((c, i) => (
-              <button type="button" key={i} onClick={() => set({ caption: c })} aria-pressed={f.caption === c} className={`rounded-xl border p-2.5 text-left text-xs transition ${f.caption === c ? "border-brand-500 bg-white dark:bg-zinc-900" : "border-zinc-200 bg-white/60 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900/60"}`}>
-                <span className="mb-1 block font-semibold">Option {i + 1}{f.caption === c && " ✓"}</span>
-                <span className="line-clamp-5 whitespace-pre-line text-zinc-600 dark:text-zinc-400">{c}</span>
+  return (
+    <form onSubmit={submit} className="grid gap-6 md:grid-cols-[minmax(0,1fr)_15rem]">
+      <div className="space-y-6">
+        {ig && (
+          <Step n={1} of={steps} title="What are you posting?">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {types.map((t) => {
+                const { label, hint, Icon } = TYPE_INFO[t];
+                return (
+                  <button type="button" key={t} onClick={() => set({ mediaType: t })} aria-pressed={type === t}
+                    className={`flex flex-col items-center gap-1 rounded-2xl border-2 p-3 text-center transition ${type === t ? "border-brand-500 bg-brand-500/10" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700"}`}>
+                    <Icon className={`size-5 ${type === t ? "text-brand-600" : "text-zinc-500"}`} />
+                    <b className="text-sm">{label}</b>
+                    <span className="text-[11px] leading-tight text-zinc-500">{hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </Step>
+        )}
+
+        <Step n={at(2)} of={steps} title={type === "REELS" ? "Add your video" : type === "CAROUSEL" ? "Add your photos" : ig ? "Add your photo" : "Add a photo (optional)"}>
+          {type === "REELS" ? (
+            <label className="block">
+              <input value={f.mediaUrl} onChange={(e) => set({ mediaUrl: e.target.value })} className="input" placeholder="https://…/reel.mp4" aria-label="Video link" />
+              <span className="mt-1 block text-xs text-zinc-500">Paste the public link of your MP4 video (for example from Cloudinary or Google Drive direct link). Vertical 9:16 works best.</span>
+            </label>
+          ) : (
+            <div className="space-y-2">
+              {images.length > 0 && (
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {images.map((u, i) => (
+                    <div key={u + i} className="group relative aspect-square overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800">
+                      <img src={u} alt={i === 0 ? f.altText : ""} className="h-full w-full object-cover" />
+                      {type === "CAROUSEL" && <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-1.5 text-[10px] font-bold text-white">{i + 1}</span>}
+                      <button type="button" onClick={() => removeImage(i)} aria-label={`Remove photo ${i + 1}`} className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-1 text-white hover:bg-black/80"><X className="size-3.5" /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {(type === "CAROUSEL" ? images.length < 20 : !images.length) && (
+                <label onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); addFiles([...e.dataTransfer.files]); }}
+                  className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl border-2 border-dashed border-zinc-300 p-6 text-center transition hover:border-brand-500 hover:bg-brand-50/40 dark:border-zinc-700">
+                  <Upload className="size-6 text-zinc-400" />
+                  <b className="text-sm">{busy === "upload" ? "Uploading…" : type === "CAROUSEL" ? (images.length ? "Add more photos" : "Choose 2 to 20 photos") : "Choose a photo"}</b>
+                  <span className="text-xs text-zinc-500">or drag it here · JPG or PNG, square or 4:5 looks best</span>
+                  <input type="file" accept="image/*" multiple={type === "CAROUSEL"} className="sr-only" onChange={async (e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; await addFiles(files); }} />
+                </label>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {!images.length && <button type="button" disabled={busy !== ""} onClick={makePoster} className="btn-ghost px-3 py-1.5 text-xs"><ImagePlus className="size-3.5" />{busy === "img" ? "Making…" : prod ? `Make a promo image of ${prod.name.slice(0, 24)}` : "Make a promo image"}</button>}
+                <details className="text-xs">
+                  <summary className="cursor-pointer text-zinc-500 hover:text-zinc-900 dark:hover:text-white">Paste a link instead</summary>
+                  <input value={f.mediaUrl} onChange={(e) => set({ mediaUrl: e.target.value })} aria-label="Image link" className="input mt-1.5 text-xs" placeholder="https://…/photo.jpg" />
+                </details>
+              </div>
+              {ig && type === "IMAGE" && images.length > 0 && (
+                <label className="block"><span className="label">Describe the photo <span className="font-normal text-zinc-400">(optional, helps blind users)</span></span><input value={f.altText} onChange={(e) => set({ altText: e.target.value })} maxLength={300} className="input" placeholder="A girl wearing a pink embroidered kurti" /></label>
+              )}
+            </div>
+          )}
+          <canvas ref={canvasRef} className="hidden" />
+        </Step>
+
+        <Step n={at(3)} of={steps} title={type === "STORIES" ? "Story idea (optional)" : "Write the caption"}>
+          <div className="space-y-3 rounded-2xl bg-zinc-50 p-3 dark:bg-zinc-800/50">
+            <p className="flex items-center gap-1.5 text-xs font-semibold"><Wand2 className="size-3.5 text-brand-600" />Get help writing it</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={300} aria-label="What is the post about" placeholder="What is it about? e.g. Diwali kurti collection" className="input py-2 text-sm" />
+              <select value={prodId} onChange={(e) => setProdId(e.target.value)} aria-label="Product" className="input py-2 text-sm">
+                <option value="">Pick a product (optional)</option>
+                {products.map((p) => <option key={p.id} value={p.id}>{p.name} (₹{p.price})</option>)}
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" disabled={busy !== ""} onClick={writeWithAi} title={studio.ai ? undefined : "Needs ANTHROPIC_API_KEY on the server"} className={`btn-primary px-3 py-1.5 text-xs ${studio.ai ? "" : "opacity-60"}`}><Sparkles className="size-3.5" />{busy === "ai" ? "Writing…" : "Write 3 with AI"}</button>
+              <span className="text-xs text-zinc-400">or a ready template:</span>
+              {TONES.map(([t, label]) => (
+                <button type="button" key={t} onClick={() => { setTone(t); quickCaption(t); }} aria-pressed={tone === t && !!f.caption} className="chip text-xs">{label}</button>
+              ))}
+            </div>
+            {ai && (
+              <div className="grid gap-2 sm:grid-cols-3">
+                {ai.captions.map((c, i) => (
+                  <button type="button" key={i} onClick={() => set({ caption: c })} aria-pressed={f.caption === c} className={`rounded-xl border p-2.5 text-left text-xs transition ${f.caption === c ? "border-brand-500 bg-white dark:bg-zinc-900" : "border-zinc-200 bg-white/60 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900/60"}`}>
+                    <span className="mb-1 flex items-center gap-1 font-semibold">{f.caption === c && <Check className="size-3.5 text-brand-600" />}Option {i + 1}</span>
+                    <span className="line-clamp-5 whitespace-pre-line text-zinc-600 dark:text-zinc-400">{c}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {ai?.reel && (
+              <div className="rounded-xl bg-white p-3 text-xs dark:bg-zinc-900">
+                <p className="font-semibold">Reel script</p>
+                <p className="mt-1"><b>Hook (first 3 seconds):</b> {ai.reel.hook}</p>
+                <ol className="mt-1 list-inside list-decimal space-y-0.5">{ai.reel.scenes.map((s, i) => <li key={i}>{s}</li>)}</ol>
+                {ai.reel.onScreen.length > 0 && <p className="mt-1"><b>On-screen text:</b> {ai.reel.onScreen.join(" · ")}</p>}
+              </div>
+            )}
+          </div>
+          {type !== "STORIES" && (
+            <label className="mt-3 block">
+              <span className="sr-only">Caption</span>
+              <textarea value={f.caption} onChange={(e) => set({ caption: e.target.value })} rows={6} maxLength={2200} className="input" placeholder="Write your caption here, or use the buttons above" />
+              <span className={`mt-1 block text-right text-xs ${f.caption.length > 2000 ? "text-amber-600" : "text-zinc-400"}`}>{f.caption.length}/2200</span>
+            </label>
+          )}
+          {needsPartnershipLabel(`${f.caption} ${topic}`) && (
+            <p className="mt-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">This looks like an influencer or sponsored post. Instagram requires the <b>Paid partnership</b> label: add it in the Instagram app after publishing.</p>
+          )}
+        </Step>
+
+        <Step n={at(4)} of={steps} title="When should it go out?">
+          <div role="radiogroup" aria-label="When to post" className="grid grid-cols-3 gap-2">
+            {WHEN.map(([id, label, Icon]) => (
+              <button type="button" role="radio" key={id} aria-checked={when === id} onClick={() => setWhen(id)}
+                className={`flex flex-col items-center gap-1 rounded-2xl border-2 p-2.5 text-xs font-semibold transition ${when === id ? "border-brand-500 bg-brand-500/10" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700"}`}>
+                <Icon className="size-4" />{label}
               </button>
             ))}
           </div>
-        )}
-        {ai?.reel && (
-          <div className="mt-3 rounded-xl bg-white p-3 text-xs dark:bg-zinc-900">
-            <p className="font-semibold">Reel script</p>
-            <p className="mt-1"><b>Hook (first 3 seconds):</b> {ai.reel.hook}</p>
-            <ol className="mt-1 list-inside list-decimal space-y-0.5">{ai.reel.scenes.map((s, i) => <li key={i}>{s}</li>)}</ol>
-            {ai.reel.onScreen.length > 0 && <p className="mt-1"><b>On-screen text:</b> {ai.reel.onScreen.join(" · ")}</p>}
-          </div>
-        )}
-        <canvas ref={canvasRef} className="hidden" />
-      </div>
-
-      {type === "REELS" ? (
-        <label className="block"><span className="label">Video link (public MP4, e.g. from Cloudinary)</span><input value={f.mediaUrl} onChange={(e) => set({ mediaUrl: e.target.value })} className="input" placeholder="https://…/reel.mp4" /></label>
-      ) : (
-        <div className="space-y-1.5">
-          <span className="label">{type === "CAROUSEL" ? "Images (2 or more)" : `Image ${ig ? "" : "(optional)"}`}</span>
-          <div className="flex gap-2">
-            <input value={f.mediaUrl} onChange={(e) => set({ mediaUrl: e.target.value })} aria-label="Image link" className="input flex-1" placeholder="Upload an image, or paste a link" />
-            <label className="btn-ghost cursor-pointer px-3 text-xs">
-              <Upload className="size-3.5" />{busy === "upload" ? "Uploading…" : "Upload"}
-              <input type="file" accept="image/*" multiple={type === "CAROUSEL"} className="hidden" onChange={async (e) => {
-                const urls: string[] = [];
-                for (const file of [...(e.target.files ?? [])]) { const u = await upload(file); if (u) urls.push(u); }
-                e.target.value = "";
-                if (!urls.length) return;
-                // The first image fills the main slot when it is empty; the rest become carousel slides.
-                const all = [f.mediaUrl, ...f.mediaUrls, ...urls].filter(Boolean);
-                set(type === "CAROUSEL" ? { mediaUrl: all[0], mediaUrls: all.slice(1, 20) } : { mediaUrl: urls[0] });
-              }} />
-            </label>
-          </div>
-          {type === "CAROUSEL" && f.mediaUrls.length > 0 && (
-            <ul className="space-y-1">
-              {f.mediaUrls.map((u, i) => (
-                <li key={u + i} className="flex items-center gap-2 text-xs text-zinc-500"><span className="min-w-0 flex-1 truncate">Slide {i + 2}: {u}</span><button type="button" onClick={() => set({ mediaUrls: f.mediaUrls.filter((_, j) => j !== i) })} aria-label={`Remove slide ${i + 2}`} className="rounded-full p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"><X className="size-3.5" /></button></li>
-              ))}
-            </ul>
+          {when === "schedule" && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <input type="datetime-local" value={f.scheduledAt} onChange={(e) => set({ scheduledAt: e.target.value })} aria-label="Date and time" className="input w-auto flex-1" />
+              {studio.bestHour !== null && <button type="button" onClick={() => set({ scheduledAt: localTime(nextSlot(studio.bestHour!, Date.now())) })} className="chip text-xs"><Clock className="size-3.5" />Best time: {String(studio.bestHour).padStart(2, "0")}:00</button>}
+            </div>
           )}
-        </div>
-      )}
+          {when !== "draft" && studio.requireApproval && <p className="mt-2 text-xs text-zinc-500">It waits for your Approve click in the posts list before it goes out.</p>}
+        </Step>
 
-      {type !== "STORIES" && <label className="block"><span className="label">Caption <span className="font-normal text-zinc-400">({f.caption.length}/2200)</span></span><textarea value={f.caption} onChange={(e) => set({ caption: e.target.value })} rows={5} maxLength={2200} className="input" required /></label>}
-      {ig && type === "IMAGE" && <label className="block"><span className="label">Alt text (describes the image for people who cannot see it)</span><input value={f.altText} onChange={(e) => set({ altText: e.target.value })} maxLength={300} className="input" placeholder="A girl wearing a pink embroidered kurti" /></label>}
-      {needsPartnershipLabel(`${f.caption} ${topic}`) && (
-        <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">This looks like an influencer or sponsored post. Instagram requires the <b>Paid partnership</b> label: add it in the Instagram app after publishing.</p>
-      )}
+      </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label><span className="label flex items-center gap-1"><Calendar className="size-3" />When to post</span><input type="datetime-local" disabled={f.publishNow} value={f.scheduledAt} onChange={(e) => set({ scheduledAt: e.target.value })} className="input" /></label>
-        <div className="flex flex-col justify-end gap-2 text-xs">
-          {studio.bestHour !== null && <button type="button" disabled={f.publishNow} onClick={() => set({ scheduledAt: localTime(nextSlot(studio.bestHour!, Date.now())) })} className="btn-ghost justify-start px-3 py-1.5 text-xs"><Clock className="size-3.5" />Use your best time ({String(studio.bestHour).padStart(2, "0")}:00 IST)</button>}
-          <label className="flex items-center gap-2"><input type="checkbox" checked={f.publishNow} onChange={(e) => set({ publishNow: e.target.checked })} />Post right now</label>
+      <Preview type={type} image={images[0]} count={images.length} caption={f.caption} ig={ig} />
+
+      {/* Always in reach at the bottom of the dialog, however long the form gets. */}
+      <div className="sticky bottom-0 -mx-5 -mb-5 border-t border-zinc-200 bg-white/95 px-5 py-3 backdrop-blur md:col-span-2 dark:border-zinc-800 dark:bg-zinc-900/95">
+        <button disabled={pending || busy !== ""} className="btn-brand w-full">{cta}</button>
+      </div>
+    </form>
+  );
+}
+
+const TYPE_INFO = {
+  IMAGE: { label: "Post", hint: "1 photo in feed", Icon: ImageIcon },
+  CAROUSEL: { label: "Carousel", hint: "2–20 photos, swipe", Icon: Images },
+  REELS: { label: "Reel", hint: "Short video", Icon: Clapperboard },
+  STORIES: { label: "Story", hint: "Gone in 24 hours", Icon: CircleDashed },
+} as const;
+const TONES: [Tone, string][] = [["trendy", "Trendy"], ["festive", "Festive"], ["gujarati", "ગુજરાતી"], ["minimal", "Simple"]];
+const WHEN = [["draft", "Save as draft", Pencil], ["schedule", "Schedule", Calendar], ["now", "Post now", Send]] as const;
+
+function Step({ n, of, title, children }: { n: number; of: number; title: string; children: React.ReactNode }) {
+  return (
+    <section aria-label={`Step ${n} of ${of}: ${title}`}>
+      <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold">
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-zinc-900 text-xs text-white dark:bg-white dark:text-zinc-900">{n}</span>{title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** How it will look in the feed: a quick sanity check before publishing. */
+function Preview({ type, image, count, caption, ig }: { type: string; image?: string; count: number; caption: string; ig: boolean }) {
+  const tall = type === "REELS" || type === "STORIES";
+  return (
+    <aside className="hidden md:block">
+      <div className="sticky top-20 space-y-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Preview</p>
+        <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white text-xs dark:border-zinc-800 dark:bg-zinc-950">
+          <div className="flex items-center gap-2 p-2.5">
+            <span className="size-6 rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600" />
+            <b>Your {ig ? "account" : "page"}</b>
+          </div>
+          <div className={`relative grid place-items-center bg-zinc-100 text-zinc-400 dark:bg-zinc-900 ${tall ? "aspect-[9/16]" : "aspect-square"}`}>
+            {image && type !== "REELS" ? <img src={image} alt="" className="h-full w-full object-cover" /> : type === "REELS" ? <Clapperboard className="size-8" /> : <ImageIcon className="size-8" />}
+            {count > 1 && <span className="absolute right-2 top-2 rounded-full bg-black/60 px-1.5 text-[10px] font-bold text-white">1/{count}</span>}
+          </div>
+          {type !== "STORIES" && <p className="line-clamp-4 whitespace-pre-line p-2.5 text-zinc-700 dark:text-zinc-300">{caption || <span className="text-zinc-400">Your caption shows here</span>}</p>}
         </div>
       </div>
-      <button disabled={pending || busy !== ""} className="btn-brand w-full">{pending ? "Saving…" : !going ? "Save draft" : studio.requireApproval ? "Send for approval" : f.publishNow ? "Publish now" : "Schedule post"}</button>
-    </form>
+    </aside>
   );
 }
