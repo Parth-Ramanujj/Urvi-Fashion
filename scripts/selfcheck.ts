@@ -8,6 +8,8 @@ import { brandCss, isCoord, isGa4, isPin, palette, verificationCodeOf } from "..
 import { asciiDigits, hashPassword, verifyPassword, verifyPasswordAsync } from "../lib/crypto.ts";
 import { applyAdminReset, buildBlankSeed, buildSeed } from "../lib/seed.ts";
 import { diff, fromSnapshot, snapshotOf, toRows, writePlan } from "../lib/store-diff.ts";
+import { change, dashboardStats, startOfDay } from "../app/admin/dashboard.ts";
+import { toCsv } from "../lib/csv.ts";
 import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "../lib/local-terms.ts";
 import { DEFAULT_AUTO_REPLY_RULES, ensureIntegrations, mergeIntegrationDefaults, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, matchSocialRule, templateRef, whatsappChatId } from "../lib/automation-core.ts";
 
@@ -248,6 +250,28 @@ assert.ok(shopSearchTerms("Harij", "હારીજ").includes("kapda ni dukan h
   assert.equal(matchSocialRule(rules, "instagram", "dms", " Rate "), rules[2]);
   assert.equal(matchSocialRule(rules, "instagram", "comments", "rate please"), undefined); // exact match only
   assert.equal(matchSocialRule([{ ...rules[1], matchType: "all", platform: "all", appliesTo: "both" }], "instagram", "dms", "anything")?.id, "fb");
+}
+
+// Admin dashboard: period totals, comparison with the previous period, IST day boundary, CSV escaping
+{
+  const now = Date.parse("2026-12-10T12:00:00+05:30"), DAY = 86_400_000;
+  assert.equal(startOfDay(now), Date.parse("2026-12-10T00:00:00+05:30"));
+  assert.equal(startOfDay(Date.parse("2026-12-09T20:00:00Z")), Date.parse("2026-12-10T00:00:00+05:30")); // 01:30 IST next day
+  const seed = buildSeed();
+  const u = seed.users.find((x) => x.role === "customer")!;
+  const order = (id: string, at: number, total: number, status = "delivered") => ({ ...seed.orders[0], id, ref: id, userId: u.id, createdAt: at, status, totals: { ...seed.orders[0].totals, total } });
+  const d = { ...seed, analytics: [], orders: [order("a", now - 2 * DAY, 1000), order("b", now - DAY, 500), order("c", now - DAY, 900, "cancelled"), order("p", now - 9 * DAY, 3000)] } as unknown as typeof seed;
+  const s = dashboardStats(d, "7d", now);
+  assert.deepEqual(s.kpis.revenue, { value: 1500, prev: 3000 }); // cancelled order excluded, older one is the previous week
+  assert.deepEqual([s.kpis.orders.value, s.kpis.aov.value, s.cancelled], [2, 750, 1]);
+  assert.equal(change(s.kpis.revenue), -50);
+  assert.equal(s.buckets.length, 7);
+  assert.equal(s.buckets.reduce((a, b) => a + b.revenue, 0), 1500);
+  assert.deepEqual([s.customers.buyers, s.customers.returning], [1, 1]); // bought before this week too
+  assert.equal(dashboardStats(d, "90d", now).buckets.reduce((a, b) => a + b.revenue, 0), 4500);
+  assert.equal(dashboardStats(d, "today", now).kpis.orders.value, 0);
+  assert.deepEqual([change({ value: 5, prev: 0 }), change({ value: 0, prev: 0 })], [null, 0]);
+  assert.equal(toCsv(["a"], [['=1+1 "x"'], [5]]), '"a"\r\n"\'=1+1 ""x"""\r\n"5"');
 }
 
 console.log("selfcheck: all passed");

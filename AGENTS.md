@@ -57,3 +57,10 @@ White-label clothing store (default brand "Threadly"): Next.js 15 App Router, Re
 - `CLAUDE.md` is a generic stub that conflicts with this repo (e.g. it mandates `next/image`); prefer this file.
 - Deliberate stubs are marked `shortcut:` in code: payments are simulated in `placeOrder`, OTP is only logged/toasted, wishlist is localStorage, campaigns are in-app notifications. Do not "fix" them unasked.
 - Demo logins: `demo@threadly.dev / Demo@123`, `admin@threadly.dev / Admin@123`, `rider@threadly.dev / Rider@123`. Demo coupons: `WELCOME10`, `STYLE20`, `FLAT500`.
+
+## Admin shell and dashboard
+
+- `app/admin/dashboard.ts` is the pure data function behind the dashboard (`?range=today|7d|30d|90d`, days start at midnight IST); it is asserted in `scripts/selfcheck.ts`. Add new dashboard numbers there, not in `page.tsx`.
+- `app/admin/CommandPalette.tsx` is the Ctrl+K search (pages, quick actions, and `adminSearch` in `lib/admin-extra-actions.ts` for orders/customers/products). It is mounted once in `app/admin/layout.tsx`; any button opens it via `<SearchButton />`.
+- Sidebar count badges are computed in `app/admin/layout.tsx` (`badges`: href → count).
+- CSV downloads use `csvResponse()` from `lib/csv.ts` (`/admin/orders/export.csv?days=N`, `/admin/customers/export.csv`).

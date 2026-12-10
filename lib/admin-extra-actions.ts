@@ -171,3 +171,24 @@ export async function sendPersonalCoupon(userId: string, o: { type: "percent" | 
     return { code };
   });
 }
+
+/* ---------------- Admin search (Ctrl+K) ---------------- */
+export type SearchHit = { type: "order" | "customer" | "product"; title: string; sub: string; href: string };
+export async function adminSearch(q: string) {
+  return run(async (): Promise<SearchHit[]> => {
+    await requireUser("admin");
+    const term = str(q, 60).toLowerCase();
+    if (term.length < 2) return [];
+    const d = db();
+    const has = (...parts: (string | undefined)[]) => parts.join(" ").toLowerCase().includes(term);
+    const users = new Map(d.users.map((u) => [u.id, u]));
+    return [
+      ...[...d.orders].sort((a, b) => b.createdAt - a.createdAt).filter((o) => has(o.ref, users.get(o.userId)?.name, o.address.phone, o.trackingCode)).slice(0, 5)
+        .map((o) => ({ type: "order" as const, title: o.ref, sub: `${users.get(o.userId)?.name ?? "—"} · ₹${o.totals.total.toLocaleString("en-IN")} · ${o.status.replace(/_/g, " ")}`, href: `/admin/orders?q=${encodeURIComponent(o.ref)}` })),
+      ...d.users.filter((u) => has(u.name, u.email, u.phone)).slice(0, 5)
+        .map((u) => ({ type: "customer" as const, title: u.name, sub: [u.email, u.phone, u.role !== "customer" ? u.role : ""].filter(Boolean).join(" · "), href: `/admin/customers/${u.id}` })),
+      ...d.products.filter((p) => has(p.name, p.brand, p.id) || p.variants.some((v) => v.sku.toLowerCase().includes(term))).slice(0, 5)
+        .map((p) => ({ type: "product" as const, title: p.name, sub: `${p.brand} · ₹${p.price.toLocaleString("en-IN")} · ${p.variants.reduce((s, v) => s + v.stock, 0)} in stock${p.active ? "" : " · hidden"}`, href: `/admin/products/${p.id}` })),
+    ];
+  });
+}

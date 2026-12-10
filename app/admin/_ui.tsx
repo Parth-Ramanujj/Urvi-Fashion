@@ -13,9 +13,13 @@ const GROUPS: [string, NavLink[]][] = [
   ["Store", [["/admin/marketing", "Marketing", Megaphone], ["/admin/branding", "Branding", Palette], ["/admin/banners", "Banners", Images], ["/admin/database", "Database", Database]]],
 ];
 const LINKS = GROUPS.flatMap(([, links]) => links);
+export const ADMIN_LINKS = LINKS;
+/** href → count of things waiting there (orders to handle, open tickets). */
+export type NavBadges = Record<string, number>;
+const Count = ({ n, on }: { n?: number; on?: boolean }) => (n ? <span className={`ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${on ? "bg-white/20 dark:bg-zinc-900/15" : "bg-brand-500 text-white"}`}>{n > 99 ? "99+" : n}</span> : null);
 
 /** Desktop sidebar: grouped links, scrolls on its own when the window is short. */
-export function AdminNav() {
+export function AdminNav({ badges = {} }: { badges?: NavBadges }) {
   const path = usePathname();
   return (
     <nav className="no-scrollbar flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Admin">
@@ -28,7 +32,7 @@ export function AdminNav() {
               return (
                 <Link key={href} href={href} aria-current={on ? "page" : undefined}
                   className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${on ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"}`}>
-                  <Icon className="size-4 shrink-0" />{label}
+                  <Icon className="size-4 shrink-0" />{label}<Count n={badges[href]} on={on} />
                 </Link>
               );
             })}
@@ -43,7 +47,7 @@ const isOn = (path: string, href: string) => (href === "/admin" ? path === href 
 const PRIMARY = ["/admin", "/admin/orders", "/admin/products", "/admin/customers"];
 
 /** Phone layout: app-style bottom tabs; every other page lives in the "More" sheet. */
-export function AdminBottomNav() {
+export function AdminBottomNav({ badges = {} }: { badges?: NavBadges }) {
   const path = usePathname();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path]);
@@ -53,7 +57,7 @@ export function AdminBottomNav() {
     <>
       <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-zinc-800 dark:bg-zinc-900/95" aria-label="Admin tabs">
         {LINKS.filter(([h]) => PRIMARY.includes(h)).map(([href, label, Icon]) => (
-          <Link key={href} href={href} aria-current={isOn(path, href) ? "page" : undefined} className={`flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium ${isOn(path, href) ? "text-brand-600" : "text-zinc-500"}`}><Icon className="size-5" />{label}</Link>
+          <Link key={href} href={href} aria-current={isOn(path, href) ? "page" : undefined} className={`relative flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium ${isOn(path, href) ? "text-brand-600" : "text-zinc-500"}`}><Icon className="size-5" />{label}{badges[href] ? <span className="absolute right-[calc(50%-1.4rem)] top-1 min-w-4 rounded-full bg-brand-500 px-1 text-center text-[9px] font-bold leading-4 text-white">{badges[href] > 99 ? "99+" : badges[href]}</span> : null}</Link>
         ))}
         <button onClick={() => setMore(true)} aria-expanded={more} className={`flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium ${moreOn ? "text-brand-600" : "text-zinc-500"}`}><MoreHorizontal className="size-5" />More</button>
       </nav>
@@ -64,7 +68,7 @@ export function AdminBottomNav() {
             <div className="mb-3 flex items-center justify-between"><p className="font-semibold">More</p><button onClick={() => setMore(false)} aria-label="Close" className="rounded-full p-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"><X className="size-5" /></button></div>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {[...rest, ["/", "View store", Store] as NavLink].map(([href, label, Icon]) => (
-                <Link key={href} href={href} className={`flex flex-col items-center gap-1.5 rounded-2xl p-3 text-center text-xs font-medium ${href !== "/" && isOn(path, href) ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900" : "bg-zinc-50 dark:bg-zinc-800/60"}`}><Icon className="size-5" />{label}</Link>
+                <Link key={href} href={href} className={`relative flex flex-col items-center gap-1.5 rounded-2xl p-3 text-center text-xs font-medium ${href !== "/" && isOn(path, href) ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900" : "bg-zinc-50 dark:bg-zinc-800/60"}`}><Icon className="size-5" />{label}{badges[href] ? <span className="absolute right-2 top-2 min-w-4 rounded-full bg-brand-500 px-1 text-center text-[9px] font-bold leading-4 text-white">{badges[href]}</span> : null}</Link>
               ))}
             </div>
           </div>

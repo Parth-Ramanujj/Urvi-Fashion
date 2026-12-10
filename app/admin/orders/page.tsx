@@ -1,6 +1,6 @@
 import { pageUser } from "@/lib/auth";
 import Link from "next/link";
-import { FileText, Search } from "lucide-react";
+import { Download, FileText, Search } from "lucide-react";
 import ProductImage from "@/components/ProductImage";
 import { Money } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -35,7 +35,10 @@ export default async function Orders({ searchParams }: { searchParams: Promise<R
   return (
     <div>
       <PageTitle title="Orders">
-        <form className="relative w-full sm:w-72"><input type="hidden" name="status" value={status} /><Search className="absolute left-3 top-3 size-4 text-zinc-400" /><input name="q" defaultValue={q} placeholder="Order ref, customer, phone" aria-label="Search orders" className="input pl-9" /></form>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <form className="relative min-w-48 flex-1 sm:w-72 sm:flex-none"><input type="hidden" name="status" value={status} /><Search className="absolute left-3 top-3 size-4 text-zinc-400" /><input name="q" defaultValue={q} placeholder="Order ref, customer, phone" aria-label="Search orders" className="input pl-9" /></form>
+          <a href="/admin/orders/export.csv" download className="btn-ghost px-4 py-2.5"><Download className="size-4" />Export CSV</a>
+        </div>
       </PageTitle>
       <nav className="no-scrollbar mb-4 flex gap-1.5 overflow-x-auto" aria-label="Order status">
         {TABS.map(([k, label, s]) => (

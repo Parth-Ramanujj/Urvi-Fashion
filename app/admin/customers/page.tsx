@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Search } from "lucide-react";
+import { Download, Search } from "lucide-react";
 import { Money } from "@/components/ui";
 import { currentUser, pageUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -27,7 +27,7 @@ export default async function Customers({ searchParams }: { searchParams: Promis
 
   return (
     <div>
-      <PageTitle title="Customers" />
+      <PageTitle title="Customers"><a href="/admin/customers/export.csv" download className="btn-ghost px-4 py-2.5"><Download className="size-4" />Export CSV</a></PageTitle>
       <form className="card mb-4 grid grid-cols-2 gap-2 p-3 sm:flex sm:flex-wrap">
         <label className="relative col-span-2 min-w-48 flex-1"><span className="sr-only">Search users</span><Search className="absolute left-3 top-3 size-4 text-zinc-400" /><input name="q" defaultValue={q} placeholder="Name, email or phone" className="input pl-9" /></label>
         <select name="role" defaultValue={role} className="input sm:w-auto" aria-label="Role"><option value="">All users</option><option value="customer">Customers</option><option value="delivery">Delivery partners</option><option value="admin">Admins</option><option value="blocked">Blocked</option></select>
