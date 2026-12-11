@@ -13,7 +13,7 @@ import { waLink, waStats, type WaStats } from "@/lib/wa-core";
 export interface HubComment extends IntegrationMessage { replied: boolean; hidden: boolean }
 
 /** Everything the Social section shows on top of the CRM data. No secrets: tokens never leave the server. */
-export interface YtView {
+interface YtView {
   ready: { clientId: boolean; clientSecret: boolean; tokenKey: boolean };
   connected: boolean;
   channel?: YtSettings["channel"];

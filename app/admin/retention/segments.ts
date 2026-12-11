@@ -11,7 +11,7 @@ export const SEGMENTS = {
 } as const;
 export type Segment = keyof typeof SEGMENTS;
 
-export type CustomerRow = { user: User; orders: number; spend: number; lastOrderAt: number | null; tier: Tier; segment: Segment };
+type CustomerRow = { user: User; orders: number; spend: number; lastOrderAt: number | null; tier: Tier; segment: Segment };
 
 /** Every non-blocked customer lands in exactly one segment. */
 export function segmentCustomers(d: DB, now = Date.now()): CustomerRow[] {

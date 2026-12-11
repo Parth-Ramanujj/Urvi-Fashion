@@ -7,17 +7,12 @@ import { requireUser } from "./auth";
 import { newId } from "./crypto";
 import { mutate } from "./db";
 import { deliverInBackground } from "./integrations";
+import { int } from "./crm/shared";
 import { creditCoins } from "./retention-core";
 import { fail, run, str } from "./server-utils";
 import type { RetentionSettings } from "./types";
 
 const HEX = /^#[0-9a-f]{6}$/i;
-/** Integer in [min, max] or a failed validation with a readable label. */
-const int = (v: unknown, min: number, max: number, label: string) => {
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < min || n > max) fail(`${label} must be between ${min} and ${max}`);
-  return Math.round(n);
-};
 const dec = (v: unknown, min: number, max: number, label: string) => {
   const n = Number(v);
   if (!Number.isFinite(n) || n < min || n > max) fail(`${label} must be between ${min} and ${max}`);

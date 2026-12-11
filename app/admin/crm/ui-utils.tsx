@@ -2,6 +2,12 @@
 import type { IntegrationMessage } from "@/lib/types";
 import type { CrmTemplate, LeadTemp } from "./types";
 
+/** Badge tones shared by the Social panels. */
+export const GREEN = "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300";
+export const AMBER = "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
+export const RED = "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300";
+export const GREY = "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
+
 export const ago = (t?: number) => {
   if (!t) return "—";
   const m = Math.floor((Date.now() - t) / 60_000);

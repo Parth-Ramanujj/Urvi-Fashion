@@ -8,7 +8,7 @@ import { saveBanners, saveBrand } from "@/lib/brand-admin";
 import { FONT_PRESETS } from "@/lib/brand";
 import { db } from "@/lib/db";
 import { flashActive, unitPrice } from "@/lib/pricing";
-import { activePlan, lifetimeSpend, tierOf } from "@/lib/retention-core";
+import { activePlan, lifetimeSpend, spendByUser, tierOf } from "@/lib/retention-core";
 import * as RA from "@/lib/retention-admin";
 import { analyticsData } from "@/app/admin/analytics/data";
 import { dashboardStats, rangeOf } from "@/app/admin/dashboard";
@@ -111,6 +111,7 @@ const GETS: Record<string, (q: URLSearchParams) => unknown> = {
     // Group orders once (instead of scanning every order for every customer).
     const byUser = new Map<string, Order[]>();
     for (const o of d.orders) (byUser.get(o.userId) ?? byUser.set(o.userId, []).get(o.userId)!).push(o);
+    const spendOf = spendByUser(d);
     return d.users
       .filter((u) => !role || (role === "blocked" ? u.blocked : u.role === role))
       .filter((u) => !text || `${u.name} ${u.email ?? ""} ${u.phone ?? ""}`.toLowerCase().includes(text))
@@ -121,7 +122,7 @@ const GETS: Record<string, (q: URLSearchParams) => unknown> = {
         return {
           id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, blocked: u.blocked, createdAt: u.createdAt, lastActiveAt: u.lastActiveAt,
           orders: mine.length, spend, coins: u.coins ?? 0,
-          tier: u.role === "customer" ? tierOf(lifetimeSpend(d, u.id), d.retention.tiers).tier.name : null,
+          tier: u.role === "customer" ? tierOf(spendOf.get(u.id) ?? 0, d.retention.tiers).tier.name : null,
         };
       });
   },
@@ -195,11 +196,16 @@ const GETS: Record<string, (q: URLSearchParams) => unknown> = {
   crm: () => crmData(),
 
   riders() {
-    const d = db();
+    const d = db(), active = new Map<string, number>(), delivered = new Map<string, number>();
+    // One pass over orders instead of two scans per rider.
+    for (const o of d.orders) {
+      if (!o.deliveryPartnerId) continue;
+      const m = o.status === "delivered" ? delivered : ["placed", "packed", "shipped", "out_for_delivery"].includes(o.status) ? active : null;
+      m?.set(o.deliveryPartnerId, (m.get(o.deliveryPartnerId) ?? 0) + 1);
+    }
     return d.users.filter((u) => u.role === "delivery").map((u) => ({
       id: u.id, name: u.name, email: u.email, phone: u.phone, city: u.city ?? "", blocked: u.blocked,
-      active: d.orders.filter((o) => o.deliveryPartnerId === u.id && ["placed", "packed", "shipped", "out_for_delivery"].includes(o.status)).length,
-      delivered: d.orders.filter((o) => o.deliveryPartnerId === u.id && o.status === "delivered").length,
+      active: active.get(u.id) ?? 0, delivered: delivered.get(u.id) ?? 0,
     }));
   },
 };

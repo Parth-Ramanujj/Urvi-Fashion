@@ -1,8 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Bot, CalendarDays, ChartColumn, ChevronRight, CircleCheck, Clock, ExternalLink, FileText, LayoutDashboard, Megaphone, MessageSquare, Settings, Users, Zap, type LucideIcon } from "lucide-react";
-import { AutomationPanel } from "../crm/AutomationPanel";
+import { Bot, CalendarDays, ChartColumn, ChevronRight, CircleCheck, Clock, ExternalLink, FileText, LayoutDashboard, Megaphone, MessageSquare, Settings, Users, type LucideIcon } from "lucide-react";
 import { InboxView } from "../crm/InboxPanel";
 import { SocialPanel } from "../crm/SocialPanel";
 import type { CrmData } from "../crm/types";

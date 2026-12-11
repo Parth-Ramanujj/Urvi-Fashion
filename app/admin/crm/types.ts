@@ -43,8 +43,8 @@ export interface CrmThread { accountId?: string; threadId: string; platform: "in
 export interface CrmConversation { id: string; phone: string; contactName?: string; lastMessage?: string; updatedAt: number; unread: number; userId?: string }
 export type { SocialPost as CrmPost, SocialRule as CrmRule } from "@/lib/types";
 export type { WaTemplate as CrmTemplate } from "@/lib/meta-messaging";
-export interface CrmMetaCampaign { id: string; name?: string; status?: string; objective?: string; daily_budget?: string }
-export interface CrmMetaInsight { spend?: string; impressions?: string; clicks?: string; ctr?: string; cpc?: string; reach?: string }
+interface CrmMetaCampaign { id: string; name?: string; status?: string; objective?: string; daily_budget?: string }
+interface CrmMetaInsight { spend?: string; impressions?: string; clicks?: string; ctr?: string; cpc?: string; reach?: string }
 
 export interface CrmData {
   settings: IntegrationView;

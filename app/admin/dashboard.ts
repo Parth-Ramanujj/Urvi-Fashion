@@ -127,7 +127,6 @@ export function dashboardStats(d: DB, range: RangeKey, now = Date.now()) {
     ],
   };
 }
-export type DashboardStats = ReturnType<typeof dashboardStats>;
 
 /** Percent change for a KPI chip; null when there is nothing to compare with. */
 export const change = ({ value, prev }: Delta) => (prev ? Math.round(((value - prev) / prev) * 100) : value ? null : 0);

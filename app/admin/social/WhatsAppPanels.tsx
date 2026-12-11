@@ -12,13 +12,9 @@ import type { WaProfile } from "@/lib/meta-messaging";
 import { useAct } from "../_ui";
 import { AutomationPanel } from "../crm/AutomationPanel";
 import type { CrmData } from "../crm/types";
-import { ago, type TemplatePick } from "../crm/ui-utils";
+import { AMBER, ago, GREEN, GREY, RED, type TemplatePick } from "../crm/ui-utils";
 import type { HubData } from "./data";
 
-const GREEN = "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300";
-const AMBER = "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
-const RED = "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300";
-const GREY = "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
 const QUALITY: Record<string, [string, string]> = {
   GREEN: [GREEN, "Good: offers can go out"],
   YELLOW: [AMBER, "Warning: offers paused to protect the number"],

@@ -12,7 +12,7 @@ import type { Automation, AutomationKey, IntegrationSettings, WhatsAppAutoReplyR
 import { bool, cleanRules, external, int } from "./shared";
 
 /** Switches, Pixel/Ads and automations. Account connections have their own Save & test actions below. */
-export interface IntegrationSettingsInput {
+interface IntegrationSettingsInput {
   whatsapp: Pick<IntegrationSettings["whatsapp"], "enabled" | "autoReply" | "defaultCountryCode" | "rules">;
   social: Pick<IntegrationSettings["social"], "enabled" | "autoReply" | "defaultReply">;
   meta: Pick<IntegrationSettings["meta"], "enabled" | "pixelId" | "adAccountId" | "pageId" | "testEventCode"> & { capiToken?: string; adsToken?: string };
