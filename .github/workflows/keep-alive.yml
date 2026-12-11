@@ -17,4 +17,6 @@ jobs:
       # Publishes scheduled posts, sends queued WhatsApp messages and syncs Instagram insights.
       # Runs only when the CRON_SECRET repository secret is set (same value as on Render).
       - if: env.CRON_SECRET != ''
-        run: curl -fsS --max-time 240 -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $CRON_SECRET" https://urvi-fashion.onrender.com/api/integrations/cron
+        # Block scalar: the ": " in the header breaks a plain one-line YAML value.
+        run: |
+          curl -fsS --max-time 240 -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $CRON_SECRET" https://urvi-fashion.onrender.com/api/integrations/cron
