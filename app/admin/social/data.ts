@@ -20,7 +20,6 @@ interface YtView {
   scopes: string[];
   mode: YtSettings["mode"];
   madeForKids: "ask" | "yes" | "no";
-  autoPublish: boolean;
   quota: { units: number; uploads: number; searches: number };
   error?: string;
   connectedBy?: string;
@@ -138,7 +137,7 @@ function ytView(): YtView {
   const q = y.quota?.day === ytDay(Date.now()) ? y.quota : undefined;
   return {
     ready: googleReady(), connected: !!y.refreshToken, channel: y.channel, scopes: y.scopes ?? [], mode: y.mode,
-    madeForKids: y.madeForKids === undefined ? "ask" : y.madeForKids ? "yes" : "no", autoPublish: y.autoPublish,
+    madeForKids: y.madeForKids === undefined ? "ask" : y.madeForKids ? "yes" : "no",
     quota: { units: q?.units ?? 0, uploads: q?.uploads ?? 0, searches: q?.searches ?? 0 },
     error: y.error, connectedBy: y.connectedBy, callbackUrl: `${appBaseUrl()}${YT_CALLBACK}`,
     audit: (db().socialAudit ?? []).filter((a) => a.platform === "youtube").slice(0, 30),

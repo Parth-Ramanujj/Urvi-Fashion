@@ -130,7 +130,7 @@ function Login() {
             <button onClick={() => { setMode(mode === "login" ? "register" : "login"); setErr(""); }} className="font-semibold text-zinc-900 underline dark:text-white">{mode === "login" ? "Create an account" : "Log in"}</button>
           </p>
         )}
-        <p className="mt-4 text-center text-xs text-zinc-400">By continuing you agree to our <Link href="#" className="underline">Terms</Link> & <Link href="#" className="underline">Privacy Policy</Link>.</p>
+        <p className="mt-4 text-center text-xs text-zinc-400">By continuing you agree to our <Link href="/terms" className="underline">Terms</Link> & <Link href="/privacy" className="underline">Privacy Policy</Link>.</p>
         {brand.showDemoLogins && <div className="mt-6 rounded-xl bg-zinc-50 p-3 text-xs text-zinc-500 md:hidden dark:bg-zinc-900">Demo: demo@threadly.dev / Demo@123 · admin@threadly.dev / Admin@123 · rider@threadly.dev / Rider@123</div>}
       </div>
     </div>

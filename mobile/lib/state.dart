@@ -112,6 +112,18 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Saved cards go stale (price, sale, stock): reload them, like the website does. Products no longer sold drop out.
+  Future<void> refreshWish() async {
+    if (wish.isEmpty) return;
+    try {
+      final fresh = await Api.post('productsByIds', [wish.keys.toList()]) as List;
+      final byId = {for (final p in fresh) (p as Map)['id']: p};
+      wish = {for (final id in wish.keys) if (byId[id] != null) id: byId[id]}; // keep the saved order
+      Api.prefs.setString('wish', jsonEncode(wish));
+      notifyListeners();
+    } catch (_) {} // offline: keep the saved copies
+  }
+
   // ---------- Auth ----------
   Future<void> afterLogin() async {
     // Config and bag sync don't depend on each other: run them together instead of one after another.

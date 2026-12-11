@@ -1,8 +1,11 @@
 import { cookies } from "next/headers";
 import { safeNext, startSession } from "@/lib/auth";
 import { newId } from "@/lib/crypto";
+import { queueAutomation, storeUrl } from "@/lib/automation-core";
 import { mutate } from "@/lib/db";
+import { deliverInBackground } from "@/lib/integrations";
 import { creditCoins, newReferralCode } from "@/lib/retention-core";
+import { recordActivity } from "@/lib/server-utils";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -39,12 +42,16 @@ export async function GET(req: Request) {
         u.referredBy = inviter.id;
         creditCoins(d, u, r.referral.refereeCoins, `Joined with ${inviter.name.split(" ")[0]}'s referral code`);
       }
+      // Same as register / verifyOtp in lib/actions.ts.
+      queueAutomation(d, "welcome", u, { link: storeUrl("/shop") });
+      recordActivity(d, { kind: "register", userId: u.id, userName: u.name, meta: `${u.email} (Google)` });
     }
     u.googleId = info.sub;
     u.lastActiveAt = Date.now();
     return u.id;
   });
   if (!result) return Response.redirect(`${base}/login?error=blocked`);
+  deliverInBackground();
   await startSession(result);
   return Response.redirect(`${base}${safeNext(saved.next)}`);
 }

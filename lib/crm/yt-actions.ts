@@ -33,7 +33,7 @@ export async function setYtMode(mode: string) {
 }
 
 /** Upload defaults. Made for Kids is never guessed: "ask" makes every upload choose. */
-export async function saveYtDefaults(input: { madeForKids: string; autoPublish: boolean }) {
+export async function saveYtDefaults(input: { madeForKids: string }) {
   return run(async () => {
     const me = await requireUser("admin");
     const kids = oneOf(input.madeForKids, ["ask", "yes", "no"] as const, "Made for Kids setting");
@@ -41,8 +41,7 @@ export async function saveYtDefaults(input: { madeForKids: string; autoPublish: 
       const y = ensureIntegrations(d).youtube;
       if (kids === "ask") delete y.madeForKids;
       else y.madeForKids = kids === "yes";
-      y.autoPublish = bool(input.autoPublish);
-      audit(d, { actor: me.name, action: "YouTube upload defaults", platform: "youtube", detail: `Made for Kids: ${kids}; auto publish: ${y.autoPublish ? "on" : "off"}`, mode: "live" });
+      audit(d, { actor: me.name, action: "YouTube upload defaults", platform: "youtube", detail: `Made for Kids: ${kids}`, mode: "live" });
     });
     done();
     return { ok: true };

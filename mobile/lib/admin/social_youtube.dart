@@ -939,23 +939,19 @@ class _Settings extends StatefulWidget {
 
 class _SettingsState extends State<_Settings> {
   late String kids = _s(widget.y['madeForKids']);
-  late bool autoPublish = widget.y['autoPublish'] == true;
 
   @override
   void didUpdateWidget(_Settings old) {
     super.didUpdateWidget(old);
     // Saved on the server: take the new values.
-    if (old.y['madeForKids'] != widget.y['madeForKids'] || old.y['autoPublish'] != widget.y['autoPublish']) {
-      kids = _s(widget.y['madeForKids']);
-      autoPublish = widget.y['autoPublish'] == true;
-    }
+    if (old.y['madeForKids'] != widget.y['madeForKids']) kids = _s(widget.y['madeForKids']);
   }
 
   @override
   Widget build(BuildContext context) {
     final y = widget.y, q = _m(y['quota']);
     final t = Theme.of(context).textTheme, cs = Theme.of(context).colorScheme;
-    final dirty = kids != _s(y['madeForKids']) || autoPublish != (y['autoPublish'] == true);
+    final dirty = kids != _s(y['madeForKids']);
     final audit = _l(y['audit']);
     return _page(widget.reload, [
       Section(title: "Today's YouTube quota", children: [
@@ -1013,18 +1009,11 @@ class _SettingsState extends State<_Settings> {
           ],
           onChanged: (v) => setState(() => kids = v ?? 'ask'),
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          value: autoPublish,
-          onChanged: (v) => setState(() => autoPublish = v),
-          title: const Text('Publish without my approval'),
-          subtitle: const Text('Off is safer: every video waits as private or scheduled until you approve it.'),
-        ),
         Row(children: [
           FilledButton(
               onPressed: dirty
                   ? () => _run(context, 'saveYtDefaults', [
-                        {'madeForKids': kids, 'autoPublish': autoPublish}
+                        {'madeForKids': kids}
                       ], widget.reload, ok: 'Upload rules saved')
                   : null,
               child: const Text('Save')),

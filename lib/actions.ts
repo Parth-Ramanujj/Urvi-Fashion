@@ -184,6 +184,9 @@ export async function updateProfile(input: { name: string; phone?: string; waOff
     const phone = input.phone ? str(input.phone, 15).replace(/\D/g, "").slice(-10) : undefined;
     if (phone && !validPhone(phone)) fail("Enter a valid 10-digit mobile number");
     if (phone && db().users.some((u) => u.phone === phone && u.id !== me.id)) fail("This number is linked to another account");
+    // An empty field (sent as "") removes the number; leaving phone out keeps it.
+    const clearPhone = input.phone !== undefined && !String(input.phone).trim();
+    if (clearPhone && me.phone && !me.email) fail("Your mobile number is how you log in. Add an email first, then remove it.");
     const m: Measurements = {};
     for (const k of ["height", "chest", "waist", "hips", "inseam"] as const) {
       const v = Number(input.measurements?.[k]);
@@ -202,6 +205,7 @@ export async function updateProfile(input: { name: string; phone?: string; waOff
       const u = d.users.find((x) => x.id === me.id)!;
       u.name = name;
       if (phone) u.phone = phone;
+      else if (clearPhone) delete u.phone;
       if (input.measurements) u.measurements = m;
       if (dob && !u.dob) { u.dob = dob; grantBirthday(d, u); }
       u.anniversary = anniversary || undefined;

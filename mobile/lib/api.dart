@@ -50,10 +50,19 @@ class Api {
   }
 
   static dynamic _unwrap(http.Response r) {
-    final body = jsonDecode(utf8.decode(r.bodyBytes));
+    final dynamic body;
+    try {
+      body = jsonDecode(utf8.decode(r.bodyBytes));
+    } on FormatException {
+      // An HTML error page (server waking up, 502): not JSON.
+      throw ApiError('The store is not responding right now. Try again in a minute.');
+    }
     if (body is! Map) throw ApiError('Unexpected server reply');
     if (body['ok'] == false) {
-      if (r.statusCode == 401) _session = null;
+      if (r.statusCode == 401) {
+        _session = null;
+        prefs.remove('session'); // or the next app start reuses the dead cookie
+      }
       throw ApiError('${body['error'] ?? 'Something went wrong'}');
     }
     return body['data'];
@@ -103,6 +112,8 @@ class Api {
           'You are offline. Connect to the internet once to load this page.',
           offline: true);
     }
+    // Server down or waking up: show the saved copy, like offline.
+    if (r.statusCode >= 500 && hit != null) return jsonDecode(hit);
     offline = false;
     _keepCookie(r);
     final data = _unwrap(r);

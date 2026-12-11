@@ -24,7 +24,7 @@ export default function ShopLayout({ children }: { children: React.ReactNode }) 
           </div>
           {[
             ["Shop", [["New in", "/shop?sort=new"], ...getCategories(true).map((c) => [c.label, `/shop?category=${c.slug}`])]],
-            ["Help", [["Track order", "/account/orders"], ["Returns & exchanges", "/account/orders"], ["Contact support", "/account/support"], ["Size guide", "/shop"]]],
+            ["Help", [["Track order", "/track"], ["Returns & exchanges", "/account/orders"], ["Contact support", "/account/support"], ["Size guide", "/size-guide"], ["Terms", "/terms"], ["Privacy policy", "/privacy"]]],
             ["Account", [["My account", "/account"], ["Wishlist", "/wishlist"], ["Addresses", "/account/addresses"], ["Log in", "/login"]]],
           ].map(([title, links]) => (
             <div key={title as string}>

@@ -85,6 +85,8 @@ function ReviewForm({ productId, purchased, onDone }: { productId: string; purch
   const [files, setFiles] = useState<File[]>([]);
   const [pending, start] = useTransition();
   const submit = (fd: FormData) => {
+    // Server actions accept 12 MB per request (next.config.ts); say so instead of a vague failure.
+    if (files.reduce((n, f) => n + f.size, 0) > 11 * 1024 * 1024) return toast("Photos are too large together. Keep the total under 11 MB.", "err");
     fd.set("productId", productId); fd.set("rating", String(stars));
     fd.delete("photos"); files.forEach((f) => fd.append("photos", f));
     start(async () => {

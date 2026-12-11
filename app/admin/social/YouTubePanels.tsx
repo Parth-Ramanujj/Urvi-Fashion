@@ -111,8 +111,7 @@ function Connected({ y, globalPaused }: { y: Yt; globalPaused: boolean }) {
   const mode = globalPaused ? "paused" : y.mode;
   const [tab, setTab] = useState<"audit" | "planner" | "create" | "comments" | "analytics" | "settings">("audit");
   const [kids, setKids] = useState(y.madeForKids);
-  const [autoPublish, setAutoPublish] = useState(y.autoPublish);
-  const dirty = kids !== y.madeForKids || autoPublish !== y.autoPublish;
+  const dirty = kids !== y.madeForKids;
   const pick = (m: (typeof MODES)[number][0]) => {
     if (m === y.mode) return;
     if (m === "live" && !confirm("Go live? Approved uploads and changes will really be made on your YouTube channel.")) return;
@@ -214,12 +213,8 @@ function Connected({ y, globalPaused }: { y: Yt; globalPaused: boolean }) {
             <option value="yes">Yes, made for kids</option>
           </select>
         </label>
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" checked={autoPublish} onChange={(e) => setAutoPublish(e.target.checked)} className="mt-1" />
-          <span><b className="font-medium">Publish without my approval</b><span className="block text-xs text-zinc-500">Off is safer: every video waits as private or scheduled until you approve it.</span></span>
-        </label>
         <div className="flex items-center gap-2">
-          <button type="button" disabled={!dirty || pending} onClick={() => act(() => saveYtDefaults({ madeForKids: kids, autoPublish }), "Upload rules saved")} className="btn-brand px-4 py-2 text-sm">Save</button>
+          <button type="button" disabled={!dirty || pending} onClick={() => act(() => saveYtDefaults({ madeForKids: kids }), "Upload rules saved")} className="btn-brand px-4 py-2 text-sm">Save</button>
           {dirty ? <span className="text-xs text-amber-700 dark:text-amber-400">Unsaved changes</span> : <span className="text-xs text-zinc-500">All saved</span>}
         </div>
       </section>

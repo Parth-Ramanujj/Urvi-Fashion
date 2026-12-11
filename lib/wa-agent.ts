@@ -1,6 +1,7 @@
 import "server-only";
 import { ensureIntegrations, phoneDigits, renderTemplate, storeUrl } from "./automation-core";
 import { db, mutate } from "./db";
+import { llmConfigured } from "./llm";
 import { rawIntegrations } from "./integration-settings";
 import { listTemplates, sendWhatsAppButtons, sendWhatsAppText, waPhoneHealth } from "./meta-messaging";
 import { agentState, audit, automated, dmAgent, notifyAdmin, upsertLead } from "./social-agent";
@@ -148,7 +149,8 @@ export async function waAgent(m: WaInbound): Promise<boolean> {
 
   const recent = (db().integrationMessages ?? []).some((x) => x.channel === "whatsapp" && x.direction === "out" && x.to === m.digits && !!x.automation && x.createdAt >= Date.now() - DAY && x.automation !== "wa_welcome");
   const answered = await dmAgent("whatsapp", m.accountId, m.digits, m.text, recent);
-  if (answered || (a.aiReplies && a.knowledgeBase.trim())) return answered;
+  // Same check as dmAgent: with no AI key the AI never answers, so fall through to the after-hours reply.
+  if (answered || (a.aiReplies && llmConfigured() && a.knowledgeBase.trim())) return answered;
 
   // Nobody can answer now: tell them once a day when we will.
   if (!inHours(Date.now(), w.agent.hoursFrom, w.agent.hoursTo) && !(db().integrationMessages ?? []).some((x) => x.to === m.digits && x.automation === "wa_after_hours" && x.createdAt >= Date.now() - DAY)) {

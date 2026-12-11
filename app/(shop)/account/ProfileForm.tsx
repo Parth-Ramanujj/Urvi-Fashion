@@ -19,7 +19,7 @@ export default function ProfileForm({ name, phone, email, measurements: m, dob, 
     const evLabel = String(fd.get("evLabel") ?? "").trim();
     const evDate = String(fd.get("evDate") ?? "").trim();
     const r = await updateProfile({
-      name: String(fd.get("name")), phone: String(fd.get("phone") ?? "") || undefined, measurements, waOffers: fd.get("waOffers") === "on",
+      name: String(fd.get("name")), phone: String(fd.get("phone") ?? ""), measurements, waOffers: fd.get("waOffers") === "on",
       dob: String(fd.get("dob") ?? "") || undefined, anniversary: String(fd.get("anniversary") ?? "") || undefined,
       specialEvent: evLabel && evDate ? { label: evLabel, date: evDate } : undefined,
     });
