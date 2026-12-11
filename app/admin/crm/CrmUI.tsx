@@ -1,7 +1,6 @@
 "use client";
-import Link from "next/link";
 import { useState } from "react";
-import { Camera, LayoutDashboard, Megaphone, MessageCircle, Settings as SettingsIcon, Users, Zap } from "lucide-react";
+import { LayoutDashboard, Megaphone, MessageCircle, Settings as SettingsIcon, Users, Zap } from "lucide-react";
 import { AdsPanel } from "./AdsPanel";
 import { AutomationPanel } from "./AutomationPanel";
 import { SettingsPanel } from "./SettingsPanel";
@@ -9,19 +8,19 @@ import type { CrmData } from "./types";
 import { CustomersView } from "./CustomersPanel";
 import { InboxView } from "./InboxPanel";
 import { Overview } from "./OverviewPanel";
+import { LeadsPanel } from "../social/Panels";
 
-export type Tab = "overview" | "customers" | "inbox" | "automations" | "social" | "ads" | "settings";
+export type Tab = "overview" | "customers" | "inbox" | "automations" | "ads" | "settings";
 const TABS: [Tab, string, typeof LayoutDashboard][] = [
   ["overview", "Overview", LayoutDashboard],
   ["customers", "Leads & Customers", Users],
   ["inbox", "One Inbox", MessageCircle],
   ["automations", "Automations", Zap],
-  ["social", "Social & AI Studio", Camera],
   ["ads", "Ads", Megaphone],
   ["settings", "Settings", SettingsIcon],
 ];
 
-export function CrmUI({ data, tab: first }: { data: CrmData; tab?: string }) {
+export function CrmUI({ data, tab: first, channel }: { data: CrmData; tab?: string; channel?: string }) {
   const [tab, setTab] = useState<Tab>(TABS.find(([id]) => id === first)?.[0] ?? "overview");
   const { settings } = data;
   return (
@@ -43,19 +42,9 @@ export function CrmUI({ data, tab: first }: { data: CrmData; tab?: string }) {
       )}
 
       {tab === "overview" && <Overview data={data} onTab={setTab} />}
-      {tab === "customers" && <CustomersView data={data} />}
-      {tab === "inbox" && <InboxView data={data} />}
+      {tab === "customers" && <div className="space-y-8"><CustomersView data={data} /><LeadsPanel leads={data.socialLeads} /></div>}
+      {tab === "inbox" && <InboxView data={data} channel={channel === "whatsapp" || channel === "instagram" || channel === "facebook" ? channel : undefined} />}
       {tab === "automations" && <AutomationPanel automations={settings.automations} rules={settings.whatsapp.rules} templates={data.templates} />}
-      {tab === "social" && (
-        <div className="card space-y-3 p-8 text-center">
-          <p className="font-semibold">Social media has its own section now</p>
-          <p className="mx-auto max-w-md text-sm text-zinc-500">Posts, comments, DMs, insights, reports and the AI agent of each account are together in one place.</p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <Link href="/admin/social?p=instagram" className="btn-brand">Open Instagram</Link>
-            <Link href="/admin/social?p=facebook" className="btn-ghost">Open Facebook</Link>
-          </div>
-        </div>
-      )}
       {tab === "ads" && <AdsPanel data={data} />}
       {tab === "settings" && <SettingsPanel data={data} />}
     </div>

@@ -141,8 +141,10 @@ Future<void> _open(BuildContext context, String url) async {
 
 void _goTab(BuildContext context, int i) => DefaultTabController.of(context).animateTo(i);
 
-/// Opens the CRM screen (inbox, leads, automations live there).
-void _openCrm(BuildContext context) => push(context, const AdminCrm());
+/// Opens the CRM screen (inbox, leads, automations live there), optionally on a tab:
+/// 'inbox' (filtered to WhatsApp) or 'leads'.
+void _openCrm(BuildContext context, [String tab = 'home']) =>
+    push(context, AdminCrm(initialTab: tab, channel: 'whatsapp'));
 
 /// Which button is working, so only that button spins. Calls go through [act] (toasts + no double submit).
 mixin _Busy<T extends StatefulWidget> on State<T> {

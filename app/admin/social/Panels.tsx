@@ -320,15 +320,15 @@ export function CommentsList({ comments, platform }: { comments: HubComment[]; p
 }
 
 /* ---------------- Leads ---------------- */
-export function LeadsPanel({ leads, platform }: { leads: SocialLead[]; platform: Platform }) {
+export function LeadsPanel({ leads, platform }: { leads: SocialLead[]; platform?: Platform }) {
   const { pending, act } = useAct();
   const { toast } = useApp();
-  const list = leads.filter((l) => l.platform === platform);
+  const list = platform ? leads.filter((l) => l.platform === platform) : leads;
   const exportCsv = () => {
     const csv = toCsv(["Name", "Phone", "Requirement", "Status", "Hot", "Chat id", "Updated"], list.map((l) => [l.name ?? "", l.phone ?? "", l.requirement ?? "", l.status, l.hot ? "Yes" : "No", l.threadId, new Date(l.updatedAt).toISOString().slice(0, 10)]));
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" }));
     const a = document.createElement("a");
-    a.href = url; a.download = `${platform}-leads.csv`; a.click();
+    a.href = url; a.download = `${platform ?? "social"}-leads.csv`; a.click();
     URL.revokeObjectURL(url);
     toast(`Exported ${list.length} leads`);
   };
@@ -345,7 +345,7 @@ export function LeadsPanel({ leads, platform }: { leads: SocialLead[]; platform:
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {list.map((l) => (
                 <tr key={l.id}>
-                  <td className="p-3"><span className="font-medium">{l.name || `Chat ${l.threadId.slice(-6)}`}</span>{l.hot && <span className={`badge ml-1.5 ${RED}`}><Flame className="size-3" />Hot</span>}<span className="block text-xs text-zinc-500">{ago(l.updatedAt)}</span></td>
+                  <td className="p-3"><span className="font-medium">{l.name || `Chat ${l.threadId.slice(-6)}`}</span>{!platform && <span className={`badge ml-1.5 ${GREY} capitalize`}>{l.platform}</span>}{l.hot && <span className={`badge ml-1.5 ${RED}`}><Flame className="size-3" />Hot</span>}<span className="block text-xs text-zinc-500">{ago(l.updatedAt)}</span></td>
                   <td className="whitespace-nowrap p-3">{l.phone ? <a href={`tel:${l.phone}`} className="hover:underline">{l.phone}</a> : "—"}</td>
                   <td className="max-w-56 p-3 text-xs text-zinc-600 dark:text-zinc-400">{l.requirement || "—"}</td>
                   <td className="p-3"><select value={l.status} disabled={pending} aria-label="Lead status" onChange={(e) => act(() => saveLead({ id: l.id, status: e.target.value }), "Lead updated")} className="input w-auto py-1 text-xs"><option value="new">New</option><option value="contacted">Contacted</option><option value="converted">Converted</option><option value="lost">Lost</option></select></td>

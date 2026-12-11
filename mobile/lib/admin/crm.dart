@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,24 +10,34 @@ import '../state.dart';
 import '../widgets.dart';
 import 'common.dart';
 import 'people.dart' show AdminCustomer;
+import 'social.dart' show AdminSocial;
+import 'social_instagram.dart' show SocialLeads;
 
 part 'crm_customers.dart';
 part 'crm_inbox.dart';
 part 'crm_automation.dart';
-part 'crm_social.dart';
 part 'crm_ads.dart';
 part 'crm_settings.dart';
 
-/// CRM & WhatsApp (website Admin → CRM). Four simple places: Home, Customers, Inbox and More
-/// (automations, social, ads and settings open as their own pages).
+/// CRM & WhatsApp (website Admin → CRM): customers and conversations. Four simple places: Home,
+/// Customers, Inbox and More (automations, ads and settings open as their own pages; posts live in Social media).
 class AdminCrm extends StatefulWidget {
-  const AdminCrm({super.key});
+  /// 'home' | 'customers' | 'leads' (customers → Leads from DMs) | 'inbox' | 'more'.
+  final String initialTab;
+  /// Inbox channel filter: 'whatsapp' | 'instagram' | 'facebook' (null = all).
+  final String? channel;
+  const AdminCrm({super.key, this.initialTab = 'home', this.channel});
   @override
   State<AdminCrm> createState() => _AdminCrmState();
 }
 
 class _AdminCrmState extends State<AdminCrm> {
-  var _tab = 0;
+  late var _tab = switch (widget.initialTab) {
+    'customers' || 'leads' => 1,
+    'inbox' => 2,
+    'more' => 3,
+    _ => 0,
+  };
   late Future<dynamic> _f = Api.get('admin/crm');
   void _reload() => setState(() { _f = Api.get('admin/crm'); });
 
@@ -69,8 +78,8 @@ class _AdminCrmState extends State<AdminCrm> {
               Expanded(
                 child: IndexedStack(index: _tab, children: [
                   _Overview(d, _reload, (i) => setState(() => _tab = i)),
-                  _Customers(d, _reload),
-                  _Inbox(d, _reload),
+                  _Customers(d, _reload, dms: widget.initialTab == 'leads'),
+                  _Inbox(d, _reload, channel: widget.channel),
                   _More(d, _reload),
                 ]),
               ),
@@ -134,8 +143,6 @@ typedef _Tool = (IconData, String, String, Widget Function(dynamic, VoidCallback
 final List<_Tool> _tools = [
   (Icons.bolt_outlined, 'Automations', 'Order updates, cart reminders and keyword auto-replies',
       (d, r) => _Automations(d, r)),
-  (Icons.auto_awesome_outlined, 'Social & AI posts', 'Instagram / Facebook accounts, comment replies, posts',
-      (d, r) => _Social(d, r)),
   (Icons.campaign_outlined, 'Meta Ads', 'Spend, clicks and paused campaigns',
       (d, r) => _Ads(d, r)),
   (Icons.settings_outlined, 'Settings & connection', 'Connect WhatsApp, Instagram, Facebook and webhook',
@@ -168,6 +175,17 @@ class _More extends StatelessWidget {
                 onTap: () => _openTool(context, tool, d, reload),
               ),
             ),
+          Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              leading: _IconBubble(Icons.auto_awesome_outlined, Theme.of(context).colorScheme.primary),
+              title: const Text('Social media'),
+              subtitle: const Text('Posts, comments and AI agents for Instagram, Facebook, WhatsApp, YouTube'),
+              trailing: const Icon(Icons.open_in_new),
+              onTap: () => push(context, const AdminSocial()),
+            ),
+          ),
         ],
       );
 }
@@ -449,7 +467,7 @@ class _Overview extends StatelessWidget {
         action(Icons.chat_bubble_outline, 'Reply to chats', const Color(0xFF2563EB), () => goTo(2)),
         action(Icons.people_outline, 'Find a customer', _amber, () => goTo(1)),
         action(Icons.auto_awesome_outlined, 'Create a post', const Color(0xFFDB2777),
-            () => _openTool(context, _tools[1], d, reload)),
+            () => push(context, const AdminSocial())),
       ]),
       const SizedBox(height: 4),
       Section(

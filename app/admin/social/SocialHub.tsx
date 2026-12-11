@@ -1,13 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Bot, CalendarDays, ChartColumn, ChevronRight, CircleCheck, Clock, ExternalLink, FileText, LayoutDashboard, Megaphone, MessageSquare, Settings, Users, type LucideIcon } from "lucide-react";
-import { InboxView } from "../crm/InboxPanel";
+import { Bot, CalendarDays, ChartColumn, ChevronRight, CircleCheck, ExternalLink, FileText, LayoutDashboard, Megaphone, MessageSquare, Settings, Users, type LucideIcon } from "lucide-react";
 import { SocialPanel } from "../crm/SocialPanel";
 import type { CrmData } from "../crm/types";
 import { BrandIcon } from "./BrandIcon";
 import type { HubData } from "./data";
-import { AgentPanel, CommentsList, IgOverview, IgReports, LeadsPanel, ReviewQueue, SafetyBar } from "./Panels";
+import { AgentPanel, CommentsList, IgOverview, IgReports, ReviewQueue, SafetyBar } from "./Panels";
 import { YouTube } from "./YouTubePanels";
 import { WaContacts, WaOffers, WaOverview, WaSettings, WaStatus, WaTemplates } from "./WhatsAppPanels";
 
@@ -80,7 +79,14 @@ function Tabs<T extends string>({ tabs, tab, onTab }: { tabs: [T, string, Lucide
   );
 }
 
-type SocialTab = "overview" | "posts" | "inbox" | "leads" | "reports" | "agent";
+type SocialTab = "overview" | "posts" | "inbox" | "reports" | "agent";
+/** A "Needs you" target: a tab here, or a CRM link (DMs and leads live in CRM). */
+type Target<T> = T | `/${string}`;
+
+function NeedsChip<T extends string>({ label, to, onTab, className }: { label: string; to: Target<T>; onTab: (t: T) => void; className: string }) {
+  const inner = <>{label}<ChevronRight className="size-3.5" /></>;
+  return to.startsWith("/") ? <Link href={to} className={className}>{inner}</Link> : <button onClick={() => onTab(to as T)} className={className}>{inner}</button>;
+}
 
 function Social({ crm, hub, platform, url }: { crm: CrmData; hub: HubData; platform: "instagram" | "facebook"; url: string }) {
   const ig = platform === "instagram";
@@ -92,18 +98,17 @@ function Social({ crm, hub, platform, url }: { crm: CrmData; hub: HubData; platf
   const hot = hub.leads.filter((l) => l.platform === platform && l.hot && l.status === "new").length;
   const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
   // What is waiting for the owner right now; each one jumps to the tab where it is handled.
-  const todo: [string, SocialTab][] = [
+  const todo: [string, Target<SocialTab>][] = [
     ...(review.length ? [[`${n(review.length, "reply", "replies")} to approve`, "inbox"] as [string, SocialTab]] : []),
     ...(waiting ? [[`${n(waiting, "post")} to approve`, "posts"] as [string, SocialTab]] : []),
     ...(complaints ? [[`${n(complaints, "complaint")} to answer`, "inbox"] as [string, SocialTab]] : []),
-    ...(chats ? [[n(chats, "unread chat"), "inbox"] as [string, SocialTab]] : []),
-    ...(hot ? [[n(hot, "hot lead"), "leads"] as [string, SocialTab]] : []),
+    ...(chats ? [[n(chats, "unread chat"), `/admin/crm?tab=inbox&channel=${platform}`] as [string, Target<SocialTab>]] : []),
+    ...(hot ? [[n(hot, "hot lead"), "/admin/crm?tab=customers"] as [string, Target<SocialTab>]] : []),
   ];
   const tabs: [SocialTab, string, LucideIcon, number?][] = [
     ...(ig ? [["overview", "Overview", LayoutDashboard] as [SocialTab, string, LucideIcon]] : []),
     ["posts", "Posts", CalendarDays, waiting],
-    ["inbox", "Inbox", MessageSquare, review.length + complaints],
-    ["leads", "Leads", Users, hot],
+    ["inbox", "Comments", MessageSquare, review.length + complaints],
     ...(ig ? [["reports", "Reports", ChartColumn] as [SocialTab, string, LucideIcon]] : []),
     ["agent", "Settings", Bot],
   ];
@@ -113,11 +118,7 @@ function Social({ crm, hub, platform, url }: { crm: CrmData; hub: HubData; platf
         {todo.length ? (
           <>
             <b className="text-sm">Needs you</b>
-            {todo.map(([label, to]) => (
-              <button key={label} onClick={() => setTab(to)} className="inline-flex items-center gap-1 rounded-full bg-brand-500/10 py-1.5 pl-3 pr-2 text-xs font-semibold text-brand-700 transition hover:bg-brand-500/20 dark:text-brand-300">
-                {label}<ChevronRight className="size-3.5" />
-              </button>
-            ))}
+            {todo.map(([label, to]) => <NeedsChip key={label} label={label} to={to} onTab={setTab} className="inline-flex items-center gap-1 rounded-full bg-brand-500/10 py-1.5 pl-3 pr-2 text-xs font-semibold text-brand-700 transition hover:bg-brand-500/20 dark:text-brand-300" />)}
           </>
         ) : (
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400"><CircleCheck className="size-4" />All caught up. Nothing is waiting for you.</span>
@@ -131,27 +132,36 @@ function Social({ crm, hub, platform, url }: { crm: CrmData; hub: HubData; platf
       {tab === "inbox" && (
         <div className="space-y-6">
           <ReviewQueue items={review} />
-          <InboxView data={crm} channel={platform} />
+          <CrmLink href={`/admin/crm?tab=inbox&channel=${platform}`} count={chats}>Direct messages are answered in CRM → One Inbox, together with WhatsApp.</CrmLink>
           <CommentsList comments={hub.comments} platform={platform} />
         </div>
       )}
-      {tab === "leads" && <LeadsPanel leads={hub.leads} platform={platform} />}
       {tab === "reports" && <IgReports hub={hub} />}
       {tab === "agent" && <AgentPanel hub={hub} />}
     </div>
   );
 }
 
-type WaTab = "overview" | "inbox" | "offers" | "contacts" | "leads" | "templates" | "status" | "settings";
+type WaTab = "overview" | "offers" | "contacts" | "templates" | "status" | "settings";
+
+function CrmLink({ href, count, children }: { href: string; count?: number; children: React.ReactNode }) {
+  return (
+    <Link href={href} className="card flex items-center gap-3 p-4 text-sm transition hover:border-brand-300">
+      <MessageSquare className="size-5 shrink-0 text-brand-600" /><span className="flex-1">{children}</span>
+      {!!count && <span className="rounded-full bg-brand-500 px-2 text-xs font-bold text-white">{count}</span>}
+      <ChevronRight className="size-4 text-zinc-400" />
+    </Link>
+  );
+}
 
 function WhatsApp({ crm, hub }: { crm: CrmData; hub: HubData }) {
   const [tab, setTab] = useState<WaTab>("overview");
   const unread = crm.conversations.reduce((n, c) => n + c.unread, 0);
   const handoff = hub.leads.filter((l) => l.platform === "whatsapp" && l.handoff && l.status === "new").length;
   const alerts = Object.keys(hub.wa.settings.templateAlerts).length;
-  const todo: [string, WaTab][] = [
-    ...(handoff ? [[`${handoff} chat${handoff > 1 ? "s" : ""} need a person`, "leads"] as [string, WaTab]] : []),
-    ...(unread ? [[`${unread} unread message${unread > 1 ? "s" : ""}`, "inbox"] as [string, WaTab]] : []),
+  const todo: [string, Target<WaTab>][] = [
+    ...(handoff ? [[`${handoff} chat${handoff > 1 ? "s" : ""} need a person`, "/admin/crm?tab=customers"] as [string, Target<WaTab>]] : []),
+    ...(unread ? [[`${unread} unread message${unread > 1 ? "s" : ""}`, "/admin/crm?tab=inbox&channel=whatsapp"] as [string, Target<WaTab>]] : []),
     ...(alerts ? [[`${alerts} template${alerts > 1 ? "s" : ""} paused or rejected`, "templates"] as [string, WaTab]] : []),
     ...(hub.wa.settings.quality === "YELLOW" || hub.wa.settings.quality === "RED" ? [[`Number quality ${hub.wa.settings.quality}: offers paused`, "overview"] as [string, WaTab]] : []),
   ];
@@ -160,21 +170,15 @@ function WhatsApp({ crm, hub }: { crm: CrmData; hub: HubData }) {
       {todo.length > 0 && (
         <div className="no-print flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-2 text-sm dark:border-amber-900/50 dark:bg-amber-950/30">
           <span className="px-1 font-medium">Needs you:</span>
-          {todo.map(([text, t]) => <button key={text} onClick={() => setTab(t)} className="chip">{text}<ChevronRight className="size-3.5" /></button>)}
+          {todo.map(([text, t]) => <NeedsChip key={text} label={text} to={t} onTab={setTab} className="chip" />)}
         </div>
       )}
       <SafetyBar hub={hub} whatsapp />
-      <Tabs tabs={[["overview", "Overview", LayoutDashboard], ["inbox", "Inbox", MessageSquare, unread], ["offers", "Offers", Megaphone], ["contacts", "Contacts", Users], ["leads", "Leads", Bot, handoff], ["templates", "Templates", FileText, alerts], ["status", "Status", CalendarDays], ["settings", "Settings", Settings]]} tab={tab} onTab={setTab} />
+      <Tabs tabs={[["overview", "Overview", LayoutDashboard], ["offers", "Offers", Megaphone], ["contacts", "Contacts", Users], ["templates", "Templates", FileText, alerts], ["status", "Status", CalendarDays], ["settings", "Settings", Settings]]} tab={tab} onTab={setTab} />
       {tab === "overview" && <WaOverview crm={crm} hub={hub} onTab={(t) => setTab(t as WaTab)} />}
-      {tab === "inbox" && (
-        <>
-          <p className="flex items-start gap-2 rounded-2xl bg-sky-500/10 px-3 py-2 text-xs text-sky-900 dark:text-sky-200"><Clock className="mt-0.5 size-3.5 shrink-0" />You can type freely for 24 hours after the customer&apos;s last message. After that WhatsApp allows only approved templates.</p>
-          <InboxView data={crm} channel="whatsapp" />
-        </>
-      )}
+      {tab === "overview" && <CrmLink href="/admin/crm?tab=inbox&channel=whatsapp" count={unread}>WhatsApp chats are answered in CRM → One Inbox. Chats that need a person are under CRM → Leads &amp; Customers.</CrmLink>}
       {tab === "offers" && <WaOffers crm={crm} hub={hub} onTab={(t) => setTab(t as WaTab)} />}
       {tab === "contacts" && <WaContacts hub={hub} />}
-      {tab === "leads" && <LeadsPanel leads={hub.leads} platform="whatsapp" />}
       {tab === "templates" && <WaTemplates crm={crm} hub={hub} />}
       {tab === "status" && <WaStatus hub={hub} />}
       {tab === "settings" && <WaSettings crm={crm} hub={hub} />}

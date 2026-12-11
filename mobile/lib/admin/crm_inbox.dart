@@ -4,13 +4,15 @@ part of 'crm.dart';
 class _Inbox extends StatefulWidget {
   final dynamic d;
   final VoidCallback reload;
-  const _Inbox(this.d, this.reload);
+  final String? channel;
+  const _Inbox(this.d, this.reload, {this.channel});
   @override
   State<_Inbox> createState() => _InboxState();
 }
 
 class _InboxState extends State<_Inbox> {
-  String _channel = 'all', _q = '';
+  late String _channel = widget.channel ?? 'all';
+  String _q = '';
 
   Future<void> _broadcast() async {
     var platform = 'instagram', ok = false;

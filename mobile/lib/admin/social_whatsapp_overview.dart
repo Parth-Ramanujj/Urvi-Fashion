@@ -34,8 +34,8 @@ class _OverviewState extends State<_Overview> with _Busy, AutomaticKeepAliveClie
         .where((l) => l['platform'] == 'whatsapp' && l['handoff'] == true && l['status'] == 'new')
         .length;
     final todo = <(String, VoidCallback)>[
-      if (handoff > 0) ('$handoff chat${handoff > 1 ? 's' : ''} need a person', () => _openCrm(context)),
-      if (unread > 0) ('$unread unread message${unread > 1 ? 's' : ''}', () => _openCrm(context)),
+      if (handoff > 0) ('$handoff chat${handoff > 1 ? 's' : ''} need a person', () => _openCrm(context, 'leads')),
+      if (unread > 0) ('$unread unread message${unread > 1 ? 's' : ''}', () => _openCrm(context, 'inbox')),
       if (w.alerts > 0) ('${w.alerts} template${w.alerts > 1 ? 's' : ''} paused or rejected', () => _goTab(context, 3)),
     ];
 
@@ -235,7 +235,7 @@ class _OverviewState extends State<_Overview> with _Busy, AutomaticKeepAliveClie
           title: const Text('Inbox, leads and automations'),
           subtitle: const Text('Reply to chats and set auto-replies in CRM & WhatsApp'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => _openCrm(context),
+          onTap: () => _openCrm(context, 'inbox'),
         ),
       ),
     ]);

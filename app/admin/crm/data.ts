@@ -134,6 +134,7 @@ export async function crmData(): Promise<CrmData> {
 
   return {
     settings,
+    socialLeads: d.socialLeads ?? [],
     customers,
     products,
     messages,

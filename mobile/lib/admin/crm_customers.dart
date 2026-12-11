@@ -215,13 +215,15 @@ Future<void> _sendMenu(BuildContext context, dynamic d, VoidCallback reload) asy
 class _Customers extends StatefulWidget {
   final dynamic d;
   final VoidCallback reload;
-  const _Customers(this.d, this.reload);
+  final bool dms;
+  const _Customers(this.d, this.reload, {this.dms = false});
   @override
   State<_Customers> createState() => _CustomersState();
 }
 
 class _CustomersState extends State<_Customers> {
   String _q = '', _lead = 'all', _segment = 'all';
+  late bool _dms = widget.dms;
 
   List get _all => _l(widget.d['customers']);
   int _count(String l) =>
@@ -292,15 +294,51 @@ class _CustomersState extends State<_Customers> {
             onSelected: (_) => setState(() => _lead = id),
           ),
         );
+    final dmLeads = _l(widget.d['socialLeads']);
+    final newDms = dmLeads.where((l) => l['status'] == 'new').length;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'crm-send',
-        onPressed: () => _sendMenu(context, widget.d, widget.reload),
-        icon: const Icon(Icons.send),
-        label: const Text('Send WhatsApp'),
-      ),
-      body: _page(widget.reload, [
+      floatingActionButton: _dms
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'crm-send',
+              onPressed: () => _sendMenu(context, widget.d, widget.reload),
+              icon: const Icon(Icons.send),
+              label: const Text('Send WhatsApp'),
+            ),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(
+                    value: false,
+                    icon: const Icon(Icons.people_outline),
+                    label: Text('Customers ${_all.length}')),
+                ButtonSegment(
+                    value: true,
+                    icon: const Icon(Icons.forum_outlined),
+                    label: Text(newDms > 0 ? 'Leads from DMs · $newDms new' : 'Leads from DMs')),
+              ],
+              selected: {_dms},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => _dms = v.first),
+            ),
+          ),
+        ),
+        Expanded(
+          child: _dms
+              ? SocialLeads(hub: {'leads': dmLeads}, reload: () async => widget.reload())
+              : _customerList(cs, shown, chip),
+        ),
+      ]),
+    );
+  }
+
+  Widget _customerList(ColorScheme cs, List shown, Widget Function(String, String) chip) =>
+      _page(widget.reload, [
         Row(children: [
           Expanded(
             child: TextField(
@@ -345,9 +383,7 @@ class _CustomersState extends State<_Customers> {
         if (shown.isEmpty) _empty(context, 'No customers match this filter.'),
         for (final c in shown) _row(c),
         const SizedBox(height: 72), // room for the Send button
-      ]),
-    );
-  }
+      ]);
 
   Widget _row(Map c) {
     final color = _leadColor[c['leadTemp']] ?? _grey;

@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../api.dart';
 import '../widgets.dart';
 import 'common.dart';
+import 'crm.dart' show AdminCrm;
 import 'people.dart' show AdminCustomer;
 import 'social.dart';
 import 'social_posts.dart';
@@ -31,8 +32,7 @@ class MetaTab extends StatefulWidget {
 const _tabInfo = {
   'overview': ('Overview', Icons.dashboard_outlined),
   'posts': ('Posts', Icons.calendar_month_outlined),
-  'inbox': ('Inbox', Icons.chat_bubble_outline),
-  'leads': ('Leads', Icons.people_outline),
+  'inbox': ('Comments', Icons.mode_comment_outlined),
   'reports': ('Reports', Icons.bar_chart),
   'settings': ('Settings', Icons.smart_toy_outlined),
 };
@@ -40,8 +40,8 @@ const _tabInfo = {
 class _MetaTabState extends State<MetaTab> with SingleTickerProviderStateMixin {
   late final bool _ig = widget.platform == 'instagram';
   late final List<String> _ids = _ig
-      ? ['overview', 'posts', 'inbox', 'leads', 'reports', 'settings']
-      : ['posts', 'inbox', 'leads', 'settings'];
+      ? ['overview', 'posts', 'inbox', 'reports', 'settings']
+      : ['posts', 'inbox', 'settings'];
   late final TabController _tc = TabController(
       length: _ids.length, vsync: this, initialIndex: _ig ? 0 : 1);
 
@@ -52,6 +52,10 @@ class _MetaTabState extends State<MetaTab> with SingleTickerProviderStateMixin {
   }
 
   void _go(String id) => _tc.animateTo(_ids.indexOf(id));
+
+  /// DMs and leads are handled in CRM (One Inbox / Customers → Leads from DMs).
+  void _crm(String tab) => push(context, AdminCrm(initialTab: tab, channel: widget.platform))
+      .then((_) => widget.reload());
 
   @override
   Widget build(BuildContext context) {
@@ -73,20 +77,21 @@ class _MetaTabState extends State<MetaTab> with SingleTickerProviderStateMixin {
         .length;
     String n(int c, String one, [String? many]) =>
         '$c ${c == 1 ? one : many ?? '${one}s'}';
-    // What is waiting for the owner right now; each chip jumps to the tab where it is handled.
-    final todo = <(String, String, IconData)>[
+    // What is waiting for the owner right now; each chip jumps to where it is handled.
+    final todo = <(String, VoidCallback, IconData)>[
       if (review > 0)
-        ('${n(review, 'reply', 'replies')} to approve', 'inbox', Icons.rate_review_outlined),
-      if (waiting > 0) ('${n(waiting, 'post')} to approve', 'posts', Icons.check_circle_outline),
+        ('${n(review, 'reply', 'replies')} to approve', () => _go('inbox'), Icons.rate_review_outlined),
+      if (waiting > 0)
+        ('${n(waiting, 'post')} to approve', () => _go('posts'), Icons.check_circle_outline),
       if (complaints > 0)
-        ('${n(complaints, 'complaint')} to answer', 'inbox', Icons.report_outlined),
-      if (chats > 0) (n(chats, 'unread chat'), 'inbox', Icons.mark_chat_unread_outlined),
-      if (hot > 0) (n(hot, 'hot lead'), 'leads', Icons.local_fire_department_outlined),
+        ('${n(complaints, 'complaint')} to answer', () => _go('inbox'), Icons.report_outlined),
+      if (chats > 0)
+        (n(chats, 'unread chat'), () => _crm('inbox'), Icons.mark_chat_unread_outlined),
+      if (hot > 0) (n(hot, 'hot lead'), () => _crm('leads'), Icons.local_fire_department_outlined),
     ];
     final counts = {
       'posts': waiting,
       'inbox': review + complaints,
-      'leads': hot,
     };
     final cs = Theme.of(context).colorScheme;
 
@@ -117,13 +122,13 @@ class _MetaTabState extends State<MetaTab> with SingleTickerProviderStateMixin {
                               child: Row(children: [
                                 const Text('Needs you',
                                     style: TextStyle(fontWeight: FontWeight.w800)),
-                                for (final (label, to, icon) in todo)
+                                for (final (label, onTap, icon) in todo)
                                   Padding(
                                     padding: const EdgeInsets.only(left: 8),
                                     child: ActionChip(
                                       avatar: Icon(icon, size: 18, color: cs.primary),
                                       label: Text(label),
-                                      onPressed: () => _go(to),
+                                      onPressed: onTap,
                                     ),
                                   ),
                               ]),
@@ -175,9 +180,7 @@ class _MetaTabState extends State<MetaTab> with SingleTickerProviderStateMixin {
             'posts' => PostsTab(
                 platform: p, hub: hub, crm: crm, reload: widget.reload),
             'inbox' => _Inbox(
-                platform: p, hub: hub, crm: crm, reload: widget.reload),
-            'leads' => SocialLeads(
-                platform: p, hub: hub, reload: widget.reload),
+                platform: p, hub: hub, reload: widget.reload, unread: chats, openDms: () => _crm('inbox')),
             'reports' => _Reports(hub: hub, reload: widget.reload),
             _ => _AgentSettings(
                 key: ValueKey(jsonEncode(Map.of(socMap(hub['agent']))..remove('paused')..remove('dryRun')..remove('insightsAt'))),
@@ -727,7 +730,7 @@ class _ReportsState extends State<_Reports> {
   }
 }
 
-/* ---------------- Inbox: AI drafts, chats, comments ---------------- */
+/* ---------------- Comments: AI drafts to approve + comments (DMs live in CRM → One Inbox) ---------------- */
 
 const _labels = {
   'complaint': ('Complaint', socRed),
@@ -740,17 +743,22 @@ const _labels = {
 
 class _Inbox extends StatefulWidget {
   final String platform;
-  final Map hub, crm;
+  final Map hub;
   final Future<void> Function() reload;
+  final int unread;
+  final VoidCallback openDms;
   const _Inbox(
-      {required this.platform, required this.hub, required this.crm, required this.reload});
+      {required this.platform,
+      required this.hub,
+      required this.reload,
+      required this.unread,
+      required this.openDms});
   @override
   State<_Inbox> createState() => _InboxState();
 }
 
 class _InboxState extends State<_Inbox> {
   final Map<String, TextEditingController> _edits = {};
-  String _q = '';
 
   @override
   void dispose() {
@@ -834,71 +842,10 @@ class _InboxState extends State<_Inbox> {
         msg: 'Reply posted');
   }
 
-  Future<void> _broadcast() async {
-    final text = TextEditingController();
-    var sure = false;
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (s) => StatefulBuilder(
-        builder: (s, set) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(s).viewInsets.bottom + 20),
-          child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Message everyone on $_name', style: Theme.of(s).textTheme.titleLarge),
-                const SizedBox(height: 4),
-                Text('Reaches people who wrote to you in the last 24 hours (Meta rule).',
-                    style: Theme.of(s).textTheme.bodySmall),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: text,
-                  minLines: 3,
-                  maxLines: 5,
-                  onChanged: (_) => set(() {}),
-                  decoration: const InputDecoration(
-                      labelText: 'Message', hintText: 'Diwali offer: 20% off today only!'),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: sure,
-                  onChanged: (v) => set(() => sure = v == true),
-                  title: const Text('I understand this messages every eligible contact.'),
-                ),
-                FilledButton.icon(
-                  onPressed: sure && text.text.trim().isNotEmpty ? () => Navigator.pop(s, true) : null,
-                  icon: const Icon(Icons.campaign_outlined),
-                  label: const Text('Send broadcast'),
-                ),
-              ]),
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
-    await socRun(
-        context,
-        'broadcastSocialMessages',
-        [
-          {'platform': widget.platform, 'text': text.text.trim(), 'confirm': true}
-        ],
-        reload: widget.reload,
-        msg: (r) => 'Broadcast: ${socMap(r)['sent'] ?? 0} sent · ${socMap(r)['failed'] ?? 0} failed');
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = widget.platform;
     final review = socList(widget.hub['review']).where((m) => m['channel'] == p).toList();
-    final q = _q.trim().toLowerCase();
-    final threads = socList(widget.crm['threads'])
-        .where((t) =>
-            t['platform'] == p &&
-            (q.isEmpty || '${t['name']} ${t['lastMessage']}'.toLowerCase().contains(q)))
-        .toList()
-      ..sort((a, b) => socNum(b['updatedAt']).compareTo(socNum(a['updatedAt'])));
     final comments = socList(widget.hub['comments']).where((c) => c['channel'] == p).toList();
     final cs = Theme.of(context).colorScheme;
 
@@ -939,40 +886,20 @@ class _InboxState extends State<_Inbox> {
             ),
           ),
       ],
-      SocHeading('Messages',
-          help: "You can reply within 24 hours of the customer's last message (Meta rule).",
-          trailing: TextButton.icon(
-              onPressed: _broadcast,
-              icon: const Icon(Icons.campaign_outlined, size: 18),
-              label: const Text('Broadcast'))),
-      TextField(
-        decoration: const InputDecoration(
-            hintText: 'Search chats', prefixIcon: Icon(Icons.search), isDense: true),
-        onChanged: (v) => setState(() => _q = v),
-      ),
-      const SizedBox(height: 8),
-      if (threads.isEmpty)
-        SocEmpty(Icons.forum_outlined, q.isEmpty ? 'No chats yet' : 'No chats match',
-            q.isEmpty ? 'They appear as soon as a customer writes to you on $_name.' : 'Try another name or word.'),
-      for (final t in threads)
-        Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            onTap: () => push(
-                context,
-                _Chat(platform: p, thread: t, messages: socList(widget.crm['messages']), reload: widget.reload)),
-            leading: SocialBrandIcon(p, size: 36),
-            title: Text(socStr(t['name']).isEmpty ? '$_name user' : socStr(t['name']),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontWeight: socNum(t['unread']) > 0 ? FontWeight.w800 : null)),
-            subtitle: Text('${socStr(t['lastMessage']).isEmpty ? '—' : t['lastMessage']} · ${socAgo(t['updatedAt'])}',
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: socNum(t['unread']) > 0
-                ? Badge(label: Text('${t['unread']}'))
-                : const Icon(Icons.chevron_right),
-          ),
+      Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        child: ListTile(
+          onTap: widget.openDms,
+          leading: SocialBrandIcon(p, size: 36),
+          title: const Text('Direct messages are answered in CRM → One Inbox'),
+          subtitle: Text(widget.unread > 0
+              ? '${widget.unread} unread chat${widget.unread == 1 ? '' : 's'} · tap to open'
+              : 'All $_name chats, WhatsApp and leads in one place'),
+          trailing: widget.unread > 0
+              ? Badge(label: Text('${widget.unread}'))
+              : const Icon(Icons.chevron_right),
         ),
+      ),
       const SocHeading('Comments on your posts',
           help: 'Spam and abuse are hidden (never deleted). Complaints are never answered automatically: reply to them yourself.'),
       if (comments.isEmpty)
@@ -1011,7 +938,7 @@ class _InboxState extends State<_Inbox> {
         ),
       Padding(
         padding: const EdgeInsets.only(top: 4),
-        child: Text('Tip: pull down to check for new messages.',
+        child: Text('Tip: pull down to check for new comments.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
       ),
@@ -1019,193 +946,25 @@ class _InboxState extends State<_Inbox> {
   }
 }
 
-/// One DM chat: recent messages as bubbles, and a reply box (Meta's 24-hour window is shown up front).
-class _Chat extends StatefulWidget {
-  final String platform;
-  final Map thread;
-  final List messages;
-  final Future<void> Function() reload;
-  const _Chat({required this.platform, required this.thread, required this.messages, required this.reload});
-  @override
-  State<_Chat> createState() => _ChatState();
-}
-
-class _ChatState extends State<_Chat> {
-  final _text = TextEditingController();
-  final List<Map> _sent = [];
-  bool _sending = false;
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    final text = _text.text.trim();
-    if (text.isEmpty) return;
-    setState(() => _sending = true);
-    final t = widget.thread;
-    final ok = await socRun(
-        context,
-        'replySocialMessage',
-        [
-          {
-            if (socStr(t['accountId']).isNotEmpty) 'accountId': t['accountId'],
-            'threadId': t['threadId'],
-            'platform': widget.platform,
-            'text': text,
-          }
-        ],
-        reload: widget.reload,
-        msg: 'Reply sent');
-    if (!mounted) return;
-    setState(() {
-      _sending = false;
-      if (ok) {
-        _sent.add({'direction': 'out', 'body': text, 'createdAt': DateTime.now().millisecondsSinceEpoch, 'status': 'sent'});
-        _text.clear();
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final id = socStr(widget.thread['threadId']);
-    final msgs = [
-      ...widget.messages.where((m) =>
-          m['channel'] == widget.platform &&
-          m['automation'] != 'comment' &&
-          (m['threadId'] == id || m['to'] == id || m['from'] == id)),
-      ..._sent,
-    ]..sort((a, b) => socNum(a['createdAt']).compareTo(socNum(b['createdAt'])));
-    final lastIn = msgs.lastWhere((m) => m['direction'] == 'in', orElse: () => const {});
-    final closed = lastIn['createdAt'] is num &&
-        DateTime.now().millisecondsSinceEpoch - (lastIn['createdAt'] as num) >= 86400000;
-    final cs = Theme.of(context).colorScheme;
-    final name = socStr(widget.thread['name']).isEmpty ? 'Customer' : socStr(widget.thread['name']);
-
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: Row(children: [
-          SocialBrandIcon(widget.platform, size: 30),
-          const SizedBox(width: 10),
-          Expanded(child: Text(name, overflow: TextOverflow.ellipsis)),
-        ]),
-      ),
-      body: Column(children: [
-        if (closed)
-          Container(
-            width: double.infinity,
-            color: const Color(0xFFFFFBEB),
-            padding: const EdgeInsets.all(12),
-            child: const Row(children: [
-              Icon(Icons.schedule, color: socAmber),
-              SizedBox(width: 10),
-              Expanded(
-                  child: Text(
-                      'This customer last wrote more than 24 hours ago. Meta allows a reply only after they message you again.',
-                      style: TextStyle(color: Color(0xFF78350F)))),
-            ]),
-          ),
-        Expanded(
-          child: msgs.isEmpty
-              ? Center(
-                  child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text('Only the latest messages are kept on the phone. Write a reply below.',
-                      textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
-                ))
-              : ListView.builder(
-                  reverse: true,
-                  padding: const EdgeInsets.all(12),
-                  itemCount: msgs.length,
-                  itemBuilder: (_, i) {
-                    final m = msgs[msgs.length - 1 - i];
-                    final out = m['direction'] == 'out';
-                    return Align(
-                      alignment: out ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: out ? cs.primaryContainer : cs.surfaceContainerHighest,
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(16),
-                            topRight: const Radius.circular(16),
-                            bottomLeft: Radius.circular(out ? 16 : 4),
-                            bottomRight: Radius.circular(out ? 4 : 16),
-                          ),
-                        ),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          Text(socStr(m['body']), style: TextStyle(color: out ? cs.onPrimaryContainer : null)),
-                          const SizedBox(height: 2),
-                          Text(
-                              '${m['createdAt'] is num ? fmtDateTime(m['createdAt']) : ''}'
-                              '${out && m['status'] != 'sent' && m['status'] != null ? ' · ${m['status']}' : ''}'
-                              '${socStr(m['automation']).isNotEmpty ? ' · auto' : ''}',
-                              style: Theme.of(context).textTheme.labelSmall),
-                        ]),
-                      ),
-                    );
-                  },
-                ),
-        ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 8, 8),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _text,
-                  enabled: !closed,
-                  minLines: 1,
-                  maxLines: 4,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                      hintText: closed ? 'Reply window closed' : 'Write a reply…', isDense: true),
-                ),
-              ),
-              const SizedBox(width: 4),
-              ListenableBuilder(
-                listenable: _text,
-                builder: (_, __) => IconButton.filled(
-                  tooltip: 'Send',
-                  onPressed: closed || _sending || _text.text.trim().isEmpty ? null : _send,
-                  icon: _sending
-                      ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.send),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      ]),
-    );
-  }
-}
-
 /* ---------------- Leads (also fits WhatsApp: platform "whatsapp") ---------------- */
 
 const _leadStatus = {'new': 'New', 'contacted': 'Contacted', 'converted': 'Converted', 'lost': 'Lost'};
 
-/// People who shared their details or asked for a person in chat.
+/// People who shared their details or asked for a person in chat. [platform] null = all platforms
+/// (CRM → Customers → Leads from DMs), each row then shows its platform.
 class SocialLeads extends StatelessWidget {
-  final String platform;
+  final String? platform;
   final Map hub;
   final Future<void> Function() reload;
-  const SocialLeads({super.key, required this.platform, required this.hub, required this.reload});
+  const SocialLeads({super.key, this.platform, required this.hub, required this.reload});
 
   Future<void> _export(BuildContext context, List list) async {
     String cell(dynamic v) => '"${socStr(v).replaceAll('"', '""')}"';
     final rows = [
-      'Name,Phone,Requirement,Status,Hot,Chat id,Updated',
+      'Platform,Name,Phone,Requirement,Status,Hot,Chat id,Updated',
       for (final l in list)
         [
-          l['name'], l['phone'], l['requirement'], l['status'], l['hot'] == true ? 'Yes' : 'No', l['threadId'],
+          l['platform'], l['name'], l['phone'], l['requirement'], l['status'], l['hot'] == true ? 'Yes' : 'No', l['threadId'],
           l['updatedAt'] is num
               ? DateTime.fromMillisecondsSinceEpoch((l['updatedAt'] as num).toInt()).toIso8601String().substring(0, 10)
               : '',
@@ -1214,14 +973,14 @@ class SocialLeads extends StatelessWidget {
     await act(context, () async {
       await SharePlus.instance.share(ShareParams(
         files: [XFile.fromData(utf8.encode('﻿${rows.join('\n')}'), mimeType: 'text/csv')],
-        fileNameOverrides: ['$platform-leads.csv'],
+        fileNameOverrides: ['${platform ?? 'dm'}-leads.csv'],
       ));
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final list = socList(hub['leads']).where((l) => l['platform'] == platform).toList();
+    final list = socList(hub['leads']).where((l) => platform == null || l['platform'] == platform).toList();
     final t = Theme.of(context).textTheme;
     return socPage(reload, [
       SocHeading('Leads from DMs',
@@ -1242,6 +1001,10 @@ class SocialLeads extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 12, 6, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
+                if (platform == null) ...[
+                  SocialBrandIcon(socStr(l['platform']), size: 22),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   child: Text(
                       socStr(l['name']).isNotEmpty
@@ -1262,7 +1025,12 @@ class SocialLeads extends StatelessWidget {
                   },
                 ),
               ]),
-              Text(socAgo(l['updatedAt']), style: t.labelSmall),
+              Text(
+                  [
+                    if (platform == null) socPlatformNames[l['platform']] ?? socStr(l['platform']),
+                    socAgo(l['updatedAt']),
+                  ].join(' · '),
+                  style: t.labelSmall),
               if (socStr(l['requirement']).isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(socStr(l['requirement'])),

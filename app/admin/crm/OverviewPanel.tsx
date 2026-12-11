@@ -1,5 +1,6 @@
 "use client";
 import { Camera, Clock, Megaphone, MessageCircle, Package, Send, Settings as SettingsIcon, Sparkles, Users } from "lucide-react";
+import Link from "next/link";
 import { useApp } from "@/components/Providers";
 import { runCronNow } from "@/lib/crm/settings-actions";
 import { retryIntegrationMessage } from "@/lib/crm/whatsapp-actions";
@@ -43,7 +44,7 @@ export function Overview({ data, onTab }: { data: CrmData; onTab: (t: Tab) => vo
       <div className="card flex flex-wrap items-center gap-2 p-3">
         <button onClick={() => onTab("customers")} className="btn-brand px-3 py-1.5 text-xs"><Package className="size-3.5" />New Stock WhatsApp</button>
         <button onClick={() => onTab("inbox")} className="btn-ghost px-3 py-1.5 text-xs"><MessageCircle className="size-3.5" />One Inbox</button>
-        <button onClick={() => onTab("social")} className="btn-ghost px-3 py-1.5 text-xs"><Sparkles className="size-3.5" />AI Content & IG</button>
+        <Link href="/admin/social" className="btn-ghost px-3 py-1.5 text-xs"><Sparkles className="size-3.5" />Social media</Link>
         <button onClick={() => onTab("settings")} className="btn-ghost px-3 py-1.5 text-xs"><SettingsIcon className="size-3.5" />Connect accounts</button>
         <button disabled={pending} className="btn-ghost px-3 py-1.5 text-xs" onClick={() => act(runCronNow, undefined, (r) => toast(`Cron: ${r.sent} sent · ${r.failed} failed · ${r.abandoned} reminders queued`))}><Clock className="size-3.5" />Run cron</button>
       </div>

@@ -1,4 +1,4 @@
-import type { IntegrationMessage, IntegrationView, SocialPost, SocialRule } from "@/lib/types";
+import type { IntegrationMessage, IntegrationView, SocialLead, SocialPost, SocialRule } from "@/lib/types";
 import type { WaTemplate } from "@/lib/meta-messaging";
 import type { GuideStep } from "@/lib/meta-setup-guide";
 import type { Segment } from "../retention/segments";
@@ -48,6 +48,8 @@ interface CrmMetaInsight { spend?: string; impressions?: string; clicks?: string
 
 export interface CrmData {
   settings: IntegrationView;
+  /** Leads the social/WhatsApp agent collected in DMs (shown under Leads & Customers). */
+  socialLeads: SocialLead[];
   customers: CrmCustomer[];
   products: CrmProduct[];
   messages: IntegrationMessage[];
