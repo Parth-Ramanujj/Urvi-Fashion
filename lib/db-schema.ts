@@ -177,6 +177,13 @@ export const MIGRATIONS: { version: number; name: string; up: (q: Q) => Promise<
       }
     },
   },
+  {
+    version: 7, name: "whatsapp consent records",
+    async up(q) {
+      await q.query(`CREATE TABLE IF NOT EXISTS "wa_consents" (id VARCHAR(190) NOT NULL PRIMARY KEY, pos INT NOT NULL, data JSONB NOT NULL)`);
+      await q.query(`CREATE INDEX IF NOT EXISTS "ix_wa_consents_pos" ON "wa_consents" (pos)`);
+    },
+  },
 ];
 
 /** Apply pending migrations, once, even if several server processes start together. */

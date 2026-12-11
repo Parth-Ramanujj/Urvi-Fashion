@@ -1,7 +1,11 @@
 "use server";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { queueAutomation, storeUrl } from "./automation-core";
+import { ensureIntegrations, phoneDigits, queueAutomation, storeUrl } from "./automation-core";
+import { audit } from "./social-agent";
+import { consentOf, recordConsent } from "./wa-agent";
+import { maskPhone, WEB_CONSENT } from "./wa-core";
+import { igHandle } from "./ig-core";
 import { currentUser, endSession, requireUser, startSession } from "./auth";
 import { deliverInBackground, trackMetaPurchaseInBackground } from "./integrations";
 import { randomInt } from "node:crypto";
@@ -172,7 +176,7 @@ export async function verifyOtp(input: { phone: string; code: string; name?: str
 }
 
 /* ---------------- Profile ---------------- */
-export async function updateProfile(input: { name: string; phone?: string; measurements?: Measurements; dob?: string; anniversary?: string; specialEvent?: { label: string; date: string } }) {
+export async function updateProfile(input: { name: string; phone?: string; waOffers?: boolean; measurements?: Measurements; dob?: string; anniversary?: string; specialEvent?: { label: string; date: string } }) {
   return run(async () => {
     const me = await requireUser();
     const name = str(input.name, 80);
@@ -202,6 +206,11 @@ export async function updateProfile(input: { name: string; phone?: string; measu
       if (dob && !u.dob) { u.dob = dob; grantBirthday(d, u); }
       u.anniversary = anniversary || undefined;
       u.specialEvent = specialEvent;
+      // WhatsApp offers: an explicit tick by the customer, stored with the exact wording (Meta opt-in policy).
+      const digits = u.phone ? phoneDigits(u.phone, ensureIntegrations(d).whatsapp.defaultCountryCode) : "";
+      const had = digits ? consentOf(d, digits) : undefined;
+      if (digits && input.waOffers && !had?.marketing) recordConsent(d, { id: digits, userId: u.id, name, marketing: true, source: "website account", wording: WEB_CONSENT, by: "customer" });
+      if (digits && input.waOffers === false && had?.marketing) { had.marketing = false; audit(d, { actor: "customer", action: "Stopped WhatsApp offers (website)", platform: "whatsapp", target: maskPhone(digits), mode: "live" }); }
       recordActivity(d, { kind: "profile_update", userId: me.id, userName: name });
     });
     revalidatePath("/account", "layout");
@@ -548,15 +557,24 @@ export async function buyMembership(planId: string, method: PaymentMethod) {
 }
 
 /* ---------------- Social follow reward ---------------- */
-export async function claimSocial(platformId: string) {
+export async function claimSocial(platformId: string, handle?: string) {
   return run(async () => {
     const me = await requireUser("customer");
     const s = db().retention.social;
     const link = s?.enabled ? s.links.find((l) => l.id === platformId) : undefined;
     if (!link) fail("This reward isn't available");
+    // The username lets the store check the follow by hand; optional so older app versions keep working.
+    const ig = handle ? igHandle(str(handle, 120)) : "";
+    if (handle && !ig) fail("Enter a valid Instagram username");
     // shortcut: honour-based (we can't verify a follow without each platform's API); one claim per platform per account.
     return await mutate((d) => {
       const u = d.users.find((x) => x.id === me.id)!;
+      if (ig) {
+        u.igHandle = ig;
+        // They may have DMed us before claiming: reuse the follow status Instagram already gave us.
+        const seen = (d.integrationMessages ?? []).filter((m) => m.channel === "instagram" && m.contactName === ig && m.igFollows !== undefined).sort((a, b) => b.createdAt - a.createdAt)[0];
+        if (seen) u.igOfficial = { follows: seen.igFollows!, at: seen.createdAt };
+      }
       if (u.socialClaimed?.includes(link!.id)) return 0;
       u.socialClaimed = [...(u.socialClaimed ?? []), link!.id];
       recordActivity(d, { kind: "social_claim", userId: me.id, userName: me.name, meta: link!.label });

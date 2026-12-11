@@ -96,7 +96,7 @@ export function migrate(d: DB) {
   if (!d.delivery) { d.delivery = structuredClone(DEFAULT_DELIVERY); changed = true; }
   if (!d.memberships) { d.memberships = []; changed = true; }
   if (!d.integrationMessages) { d.integrationMessages = []; changed = true; }
-  for (const k of ["socialAudit", "socialLeads", "igDaily", "igMedia"] as const) if (!d[k]) { d[k] = []; changed = true; }
+  for (const k of ["socialAudit", "socialLeads", "igDaily", "igMedia", "waConsents"] as const) if (!d[k]) { d[k] = []; changed = true; }
   if (!d.integrations) { d.integrations = mergeIntegrationDefaults(undefined); changed = true; }
   else {
     const merged = mergeIntegrationDefaults(d.integrations);

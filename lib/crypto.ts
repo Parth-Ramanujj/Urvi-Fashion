@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 
 export const newId = (n = 9) => randomBytes(n).toString("base64url");
 export const orderRef = (prefix = "ORD") => `${prefix}${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -60,4 +60,28 @@ export const hmac = (secret: string, data: string) => createHmac("sha256", secre
 export function safeEqual(a: string, b: string) {
   const x = Buffer.from(a), y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/* Refresh tokens are kept encrypted (AES-256-GCM); the key comes from YT_TOKEN_KEY or SESSION_SECRET. */
+const key = (secret: string) => createHash("sha256").update(`yt-token:${secret}`).digest();
+
+export function sealToken(plain: string, secret: string): string {
+  if (!secret) throw new Error("Set SESSION_SECRET (or YT_TOKEN_KEY) before connecting YouTube");
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key(secret), iv);
+  const data = Buffer.concat([c.update(plain, "utf8"), c.final()]);
+  return ["v1", iv.toString("base64url"), c.getAuthTag().toString("base64url"), data.toString("base64url")].join(".");
+}
+
+/** Empty string when the token was sealed with another key or was changed. */
+export function openToken(sealed: string, secret: string): string {
+  const [v, iv, tag, data] = sealed.split(".");
+  if (v !== "v1" || !iv || !tag || !data || !secret) return "";
+  try {
+    const d = createDecipheriv("aes-256-gcm", key(secret), Buffer.from(iv, "base64url"));
+    d.setAuthTag(Buffer.from(tag, "base64url"));
+    return Buffer.concat([d.update(Buffer.from(data, "base64url")), d.final()]).toString("utf8");
+  } catch {
+    return "";
+  }
 }

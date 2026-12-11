@@ -3,7 +3,9 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { phoneDigits, queueMessage, templateRef } from "@/lib/automation-core";
 import { newId } from "@/lib/crypto";
-import { mutate } from "@/lib/db";
+import { db, mutate } from "@/lib/db";
+import { agentState, audit } from "@/lib/social-agent";
+import { maskPhone } from "@/lib/wa-core";
 import { deliverInBackground } from "@/lib/integrations";
 import { rawIntegrations, whatsappConfigured } from "@/lib/integration-settings";
 import { sendWhatsAppTemplate, sendWhatsAppText } from "@/lib/meta-messaging";
@@ -12,17 +14,21 @@ import { cleanTemplate, external, type TemplateInput } from "./shared";
 
 export async function sendWhatsAppChat(to: string, text: string) {
   return run(async () => {
-    await requireUser("admin");
+    const me = await requireUser("admin");
     if (!whatsappConfigured(rawIntegrations())) fail("Connect WhatsApp first: CRM → Settings → Connect accounts");
+    if (agentState().paused) fail("All sending is paused (kill switch). Resume it in Social media → WhatsApp first.");
     const digits = phoneDigits(str(to, 120).replace(/@.*$/, ""), rawIntegrations().whatsapp.defaultCountryCode);
     if (digits.length < 10 || digits.length > 15) fail("Enter a valid phone number");
     const body = str(text, 1200);
     if (!body) fail("Write a message to send");
-    // Replies from the inbox: the customer wrote recently, so free text is inside the 24-hour window.
+    // Free text is only allowed within 24 hours of the customer's last message (Meta rule).
+    const last = (db().integrationMessages ?? []).reduce((t, m) => (m.channel === "whatsapp" && m.direction === "in" && m.from === digits ? Math.max(t, m.createdAt) : t), 0);
+    if (Date.now() - last > 86_400_000) fail("The 24-hour chat window is closed: this customer has not written in the last 24 hours. Send an approved template from Customers instead.");
     const res = await external(() => sendWhatsAppText(digits, body));
     await mutate((d) => {
       const msg = queueMessage(d, { channel: "whatsapp", to: digits, body, status: "sent", providerId: res.id });
       msg.sentAt = Date.now();
+      audit(d, { actor: me.name, action: "Reply on WhatsApp", platform: "whatsapp", target: maskPhone(digits), detail: body, mode: "live" });
     });
     revalidatePath("/admin/crm");
     return { id: res.id };

@@ -4,11 +4,12 @@ import { useTransition } from "react";
 import { Ruler } from "lucide-react";
 import { useApp } from "@/components/Providers";
 import { updateProfile } from "@/lib/actions";
+import { WEB_CONSENT } from "@/lib/wa-core";
 import type { Measurements } from "@/lib/types";
 
 const FIELDS: [keyof Measurements, string, string][] = [["height", "Height", "cm"], ["chest", "Chest / bust", "cm"], ["waist", "Waist", "cm"], ["hips", "Hips", "cm"], ["inseam", "Inseam", "cm"]];
 
-export default function ProfileForm({ name, phone, email, measurements: m, dob, anniversary, specialEvent }: { name: string; phone: string; email: string; measurements: Measurements; dob: string; anniversary: string; specialEvent?: { label: string; date: string } }) {
+export default function ProfileForm({ name, phone, email, measurements: m, dob, anniversary, specialEvent, waOffers }: { waOffers?: boolean; name: string; phone: string; email: string; measurements: Measurements; dob: string; anniversary: string; specialEvent?: { label: string; date: string } }) {
   const { toast, features } = useApp();
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -18,7 +19,7 @@ export default function ProfileForm({ name, phone, email, measurements: m, dob, 
     const evLabel = String(fd.get("evLabel") ?? "").trim();
     const evDate = String(fd.get("evDate") ?? "").trim();
     const r = await updateProfile({
-      name: String(fd.get("name")), phone: String(fd.get("phone") ?? "") || undefined, measurements,
+      name: String(fd.get("name")), phone: String(fd.get("phone") ?? "") || undefined, measurements, waOffers: fd.get("waOffers") === "on",
       dob: String(fd.get("dob") ?? "") || undefined, anniversary: String(fd.get("anniversary") ?? "") || undefined,
       specialEvent: evLabel && evDate ? { label: evLabel, date: evDate } : undefined,
     });
@@ -32,6 +33,7 @@ export default function ProfileForm({ name, phone, email, measurements: m, dob, 
         <div className="grid gap-4 sm:grid-cols-2">
           <label><span className="label">Full name</span><input name="name" defaultValue={name} required className="input" autoComplete="name" /></label>
           <label><span className="label">Mobile</span><input name="phone" defaultValue={phone} inputMode="numeric" maxLength={10} pattern="[6-9]\d{9}" className="input" autoComplete="tel-national" /></label>
+          <label className="flex items-start gap-2 text-xs text-zinc-600 dark:text-zinc-400 sm:col-span-2"><input type="checkbox" name="waOffers" defaultChecked={waOffers} className="mt-0.5" />{WEB_CONSENT}</label>
           <label><span className="label">Email</span><input value={email || "—"} disabled className="input opacity-60" /></label>
           <label><span className="label">Birthday 🎂</span><input name="dob" type="date" defaultValue={dob} disabled={!!dob} max={new Date(Date.now() - 5 * 365 * 86_400_000).toISOString().slice(0, 10)} className="input disabled:opacity-60" />
             {features.birthday && <span className="mt-1 block text-xs text-zinc-500">{dob ? "Saved — watch for a gift in your birthday month." : "Add it once to get a birthday gift every year."}</span>}</label>

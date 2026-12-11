@@ -8,7 +8,7 @@ export const COLLECTIONS = {
   coupons: ["coupons", "code"], banners: ["banners", "id"], notifications: ["notifications", "id"], campaigns: ["campaigns", "id"],
   tickets: ["tickets", "id"], otps: ["otps", "phone"], coinLedger: ["coin_ledger", "id"], waitlist: ["waitlist", "id"], memberships: ["memberships", "id"],
   integrationMessages: ["integration_messages", "id"],
-  socialAudit: ["social_audit", "id"], socialLeads: ["social_leads", "id"], igDaily: ["ig_daily", "date"], igMedia: ["ig_media", "id"],
+  socialAudit: ["social_audit", "id"], socialLeads: ["social_leads", "id"], waConsents: ["wa_consents", "id"], igDaily: ["ig_daily", "date"], igMedia: ["ig_media", "id"],
 } as const satisfies Partial<Record<keyof DB, readonly [string, string]>>;
 /** Single-value settings, stored as rows of the `settings` table. */
 export const SETTINGS = ["version", "secret", "retention", "delivery", "brand", "categories", "analytics", "integrations", "adminResetMark"] as const satisfies readonly (keyof DB)[];

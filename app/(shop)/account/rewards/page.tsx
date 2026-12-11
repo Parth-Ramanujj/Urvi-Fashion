@@ -86,7 +86,7 @@ export default async function Rewards() {
         </section>
       )}
 
-      {r.social?.enabled && r.social.links.length > 0 && <SocialFollow links={r.social.links} coins={r.social.coins} claimed={u.socialClaimed ?? []} />}
+      {r.social?.enabled && r.social.links.length > 0 && <SocialFollow links={r.social.links} coins={r.social.coins} claimed={u.socialClaimed ?? []} handle={u.igHandle} />}
 
       {f.coins && <section className="card">
         <h2 className="border-b border-zinc-200 p-5 font-semibold dark:border-zinc-800">Coin history</h2>

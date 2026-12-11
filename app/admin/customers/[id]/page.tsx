@@ -11,6 +11,8 @@ import { segmentCustomers, SEGMENTS } from "../../retention/segments";
 import { PageTitle, STATUS_TONE } from "../../_ui";
 import UserControls from "../UserControls";
 import CustomerCrm from "./CustomerCrm";
+import FollowCard from "./FollowCard";
+import { igEngagement } from "@/lib/ig-core";
 import PersonalCoupon from "./PersonalCoupon";
 
 export const dynamic = "force-dynamic";
@@ -97,6 +99,16 @@ export default async function CustomerDetail({ params }: { params: Promise<{ id:
       </div>
 
       <CustomerCrm userId={u.id} name={u.name} phone={u.phone} crm={u.crm} />
+
+      {u.role === "customer" && (
+        <FollowCard
+          userId={u.id}
+          handle={u.igHandle}
+          eng={u.igHandle ? igEngagement(d.integrationMessages ?? [], u.igHandle) : null}
+          official={u.igOfficial}
+          rows={(db().retention.social?.links ?? []).map((l) => ({ id: l.id, label: l.label, url: l.url, claimed: !!u.socialClaimed?.includes(l.id), check: u.followChecks?.[l.id] }))}
+        />
+      )}
 
       <section className="card mt-6 overflow-x-auto">
         <h2 className="p-5 pb-3 font-semibold">Products bought <span className="text-sm font-normal text-zinc-500">({products.length})</span></h2>

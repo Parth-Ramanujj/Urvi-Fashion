@@ -7,7 +7,7 @@ import { SocialHub, type PlatformId } from "./SocialHub";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Social media" };
 
-const PLATFORMS: PlatformId[] = ["instagram", "facebook", "whatsapp"];
+const PLATFORMS: PlatformId[] = ["instagram", "facebook", "whatsapp", "youtube"];
 
 export default async function SocialPage({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
   await pageUser("/admin/social", "admin"); // layouts don't re-run on client navigation, so each page guards itself
@@ -16,7 +16,7 @@ export default async function SocialPage({ searchParams }: { searchParams: Promi
   return (
     <div>
       <PageTitle title="Social media" />
-      <SocialHub crm={await crmData()} hub={hubData()} platform={platform} />
+      <SocialHub crm={await crmData()} hub={await hubData()} platform={platform} />
     </div>
   );
 }

@@ -115,6 +115,21 @@ export const DEFAULT_INTEGRATIONS: IntegrationSettings = {
     autoReply: false,
     defaultCountryCode: "91",
     rules: DEFAULT_AUTO_REPLY_RULES,
+    agent: {
+      welcome: true,
+      welcomeText: "Hi {{first}}! Welcome to {{brand}} 🙏 How can we help you today?",
+      per2Days: 1,
+      perMonth: 4,
+      quietFrom: 21,
+      quietTo: 9,
+      hoursFrom: 10,
+      hoursTo: 20,
+      afterHoursText: "Thanks for your message! We are closed right now and will reply in the morning. Please share your name and what you are looking for 🙏",
+      priceMarketing: 0,
+      priceUtility: 0,
+      templateAlerts: {},
+      statusPlan: [],
+    },
   },
   social: {
     enabled: true,
@@ -138,6 +153,7 @@ export const DEFAULT_INTEGRATIONS: IntegrationSettings = {
       events: "01-01 New Year\n01-14 Uttarayan\n01-26 Republic Day\n02-14 Valentine's Day\n03-08 Women's Day\n08-15 Independence Day\n10-02 Gandhi Jayanti\n12-25 Christmas",
     },
   },
+  youtube: { mode: "practice", autoPublish: false },
   meta: {
     enabled: false,
     appSecret: "",
@@ -162,6 +178,7 @@ export function mergeIntegrationDefaults(input?: Partial<IntegrationSettings> | 
       ...d.whatsapp,
       ...w,
       rules: Array.isArray(w.rules) ? w.rules : d.whatsapp.rules,
+      agent: { ...d.whatsapp.agent, ...w.agent },
     };
   }
   if (input.social) {
@@ -175,6 +192,7 @@ export function mergeIntegrationDefaults(input?: Partial<IntegrationSettings> | 
     };
   }
   if (input.meta) d.meta = { ...d.meta, ...input.meta };
+  if (input.youtube) d.youtube = { ...d.youtube, ...input.youtube };
   const stored = Array.isArray(input.automations) ? input.automations : [];
   d.automations = DEFAULT_AUTOMATION_DEFS.map((def) => {
     const found = stored.find((a) => a.key === def.key);

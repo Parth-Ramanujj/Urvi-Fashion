@@ -7,9 +7,13 @@ import { db, mutate } from "./db";
 import { rawIntegrations, socialConfigured, whatsappConfigured } from "./integration-settings";
 import { sendMetaEvent, type MetaEventInput } from "./meta";
 import { classifyComment } from "./ig-core";
-import { metaErrorText, sendWhatsAppTemplate, sendWhatsAppText, transientMetaError } from "./meta-messaging";
-import { agentState, commentAgent, dmAgent, publishSocial, saveStoryInsights, setPost, syncInstagram } from "./social-agent";
+import { maskPhone } from "./wa-core";
+import { ytDaily } from "./yt-api";
+import { igUserProfile, metaErrorText, sendWhatsAppTemplate, sendWhatsAppText, transientMetaError } from "./meta-messaging";
+import { agentState, audit, commentAgent, dmAgent, notifyAdmin, publishSocial, saveStoryInsights, setPost, syncInstagram } from "./social-agent";
 import type { DB, IntegrationMessage, SocialPost } from "./types";
+import { gateFor, onTemplateStatus, optOut, purgeOldChats, stopMarketing, syncWaHealth, templateCategories, waAgent } from "./wa-agent";
+import { waWantsStop } from "./wa-core";
 
 
 /* ---------------- Outbound delivery ---------------- */
@@ -51,6 +55,9 @@ export async function deliverQueuedMessages(limit = 20): Promise<{ sent: number;
   const settings = rawIntegrations();
   if (!settings.whatsapp.enabled) return { sent: 0, failed: 0, pending: 0 };
   if (!whatsappConfigured(settings)) return { sent: 0, failed: 0, pending: 0 };
+  // Kill switch: nothing leaves; queued messages wait (and expire by the 24-hour rule if it lasts).
+  if (agentState().paused) return { sent: 0, failed: 0, pending: 0 };
+  const categories = await templateCategories();
   const { claim, messages: claimed } = await claimQueued(Math.min(50, Math.max(1, limit)));
   const ours = (d: DB, id: string) => {
     const x = d.integrationMessages?.find((y) => y.id === id);
@@ -59,10 +66,20 @@ export async function deliverQueuedMessages(limit = 20): Promise<{ sent: number;
   let sent = 0, failed = 0;
   for (const m of claimed) {
     // Refresh the claim right before each send so a long batch is not re-claimed by another worker.
+    // Opt-in, 24-hour window, offer limits, quiet hours, number quality, paused templates.
     const still = await mutate((d) => {
       const x = ours(d, m.id);
-      if (x) x.claimedAt = Date.now();
-      return !!x;
+      if (!x) return false;
+      const gate = gateFor(d, x, categories);
+      if (!gate.ok) {
+        x.claimToken = undefined;
+        if (gate.retryAt) { x.status = "queued"; x.sendAfter = gate.retryAt; x.attempts = Math.max(0, (x.attempts ?? 1) - 1); }
+        else { x.status = "failed"; x.error = `Not sent: ${gate.reason}`; }
+        audit(d, { actor: "agent", action: "Send WhatsApp", platform: "whatsapp", target: maskPhone(String(x.to ?? "")), detail: x.automation ?? "", mode: "blocked", reason: gate.reason });
+        return false;
+      }
+      x.claimedAt = Date.now();
+      return true;
     });
     if (!still) continue;
     try {
@@ -94,7 +111,26 @@ export async function deliverQueuedMessages(limit = 20): Promise<{ sent: number;
       failed++;
     }
   }
+  await guardCampaigns(claimed);
   return { sent, failed, pending: Math.max(0, claimed.length - sent - failed) };
+}
+
+/** Auto-pause a campaign whose sends keep failing (blocks, bad numbers): protects the number's quality. */
+async function guardCampaigns(batch: IntegrationMessage[]) {
+  const keys = [...new Set(batch.map((m) => m.automation).filter((a): a is string => !!a?.startsWith("campaign:")))];
+  for (const key of keys) {
+    const stopped = await mutate((d) => {
+      const all = (d.integrationMessages ?? []).filter((m) => m.automation === key && m.direction === "out");
+      const done = all.filter((m) => m.status === "sent" || (m.status === "failed" && !m.error?.startsWith("Not sent:")));
+      const bad = done.filter((m) => m.status === "failed").length;
+      if (done.length < 10 || bad / done.length <= 0.3) return 0;
+      let n = 0;
+      for (const m of all) if (m.status === "queued") { m.status = "failed"; m.error = "Campaign auto-paused: too many failed sends"; n++; }
+      if (n) audit(d, { actor: "agent", action: "Auto-pause campaign", platform: "whatsapp", target: key, detail: `${bad} of ${done.length} failed`, mode: "blocked" });
+      return n;
+    });
+    if (stopped) await notifyAdmin(`⛔ WhatsApp campaign auto-paused: too many failed sends. ${stopped} messages were not sent. Check the number's quality in WhatsApp Manager.`);
+  }
 }
 
 /** Run delivery after the current response; safe to call from any server action. */
@@ -145,9 +181,10 @@ export async function processMetaWebhook(body: unknown): Promise<WebhookResult> 
     if (b.object === "whatsapp_business_account") {
       for (const change of arr(entry.changes)) {
         const v = obj(change.value);
+        if (change.field === "message_template_status_update") { await onTemplateStatus(v); continue; }
         const names = new Map(arr(v.contacts).map((c) => [txt(c.wa_id), txt(obj(c.profile).name)]));
         for (const m of arr(v.messages)) {
-          const r = await handleWhatsAppInbound(m, names.get(txt(m.from)) ?? "");
+          const r = await handleWhatsAppInbound(m, names.get(txt(m.from)) ?? "", txt(obj(v.metadata).phone_number_id));
           if (r.inbound) result.inbound++;
           if (r.reply) result.replies++;
         }
@@ -192,36 +229,55 @@ function waText(m: Obj): string {
   }
 }
 
-async function handleWhatsAppInbound(m: Obj, profileName: string): Promise<{ inbound: boolean; reply: boolean }> {
+async function handleWhatsAppInbound(m: Obj, profileName: string, accountId: string): Promise<{ inbound: boolean; reply: boolean }> {
   const digits = phoneDigits(txt(m.from), rawIntegrations().whatsapp.defaultCountryCode);
   // An empty number would match the first customer without a phone.
   if (!digits) return { inbound: false, reply: false };
   const id = txt(m.id);
   const text = waText(m);
-  return mutate((d) => {
+  const i = obj(m.interactive);
+  const buttonId = txt(obj(i.button_reply).id) || txt(obj(m.button).payload) || undefined;
+  const ref = obj(m.referral);
+  const stored = await mutate((d) => {
     const s = ensureIntegrations(d);
-    if (id && (d.integrationMessages ?? []).some((x) => x.direction === "in" && x.providerId === id)) return { inbound: false, reply: false };
+    if (id && (d.integrationMessages ?? []).some((x) => x.direction === "in" && x.providerId === id)) return null;
+    const isNew = !(d.integrationMessages ?? []).some((x) => x.channel === "whatsapp" && x.direction === "in" && x.from === digits);
+    const r = storeInbound(d, s, digits, text, profileName, id);
+    // Click-to-WhatsApp ad or link that started the chat, for "where do chats come from".
+    if (txt(ref.source_type) || txt(ref.headline)) r.msg.label = `ad: ${txt(ref.headline) || txt(ref.source_type)}`.slice(0, 80);
+    return { isNew, ruleReplied: r.reply, name: profileName || r.name };
+  });
+  if (!stored) return { inbound: false, reply: false };
+  if (!rawIntegrations().whatsapp.enabled) return { inbound: true, reply: stored.ruleReplied };
+  const reply = await waAgent({ digits, name: stored.name ?? "", text, type: txt(m.type), buttonId, isNew: stored.isNew, ruleReplied: stored.ruleReplied, accountId });
+  return { inbound: true, reply: reply || stored.ruleReplied };
+}
+
+/** Save the inbound message and answer by keyword rule (STOP always goes to the agent instead). */
+function storeInbound(d: DB, s: ReturnType<typeof ensureIntegrations>, digits: string, text: string, profileName: string, id: string) {
+  {
     const user = d.users.find((u) => phoneDigits(u.phone, s.whatsapp.defaultCountryCode) === digits);
     if (user) {
       user.crm ??= { whatsappOptIn: true };
       user.crm.lastInboundAt = Date.now();
     }
-    queueMessage(d, { channel: "whatsapp", direction: "in", from: digits, contactName: profileName || user?.name, userId: user?.id, body: text, status: "received", providerId: id || undefined });
-    if (!s.whatsapp.enabled || !s.whatsapp.autoReply) return { inbound: true, reply: false };
+    const msg = queueMessage(d, { channel: "whatsapp", direction: "in", from: digits, contactName: profileName || user?.name, userId: user?.id, body: text, status: "received", providerId: id || undefined });
+    const name = user?.name || profileName;
+    if (!s.whatsapp.enabled || !s.whatsapp.autoReply || waWantsStop(text)) return { msg, name, reply: false };
     const rule = matchAutoReply(s.whatsapp.rules, text);
-    if (!rule) return { inbound: true, reply: false };
+    if (!rule) return { msg, name, reply: false };
     const automation = `auto_reply:${rule.id}`;
     if (rule.oncePerDay) {
       const dayAgo = Date.now() - DAY;
       const already = (d.integrationMessages ?? []).some((x) => x.automation === automation && x.createdAt >= dayAgo && (x.userId ? x.userId === user?.id : x.to === digits));
-      if (already) return { inbound: true, reply: false };
+      if (already) return { msg, name, reply: false };
     }
     const first = (user?.name || profileName).split(" ")[0] ?? "";
     const reply = renderTemplate(rule.reply, { name: user?.name || profileName, first, brand: d.brand?.name ?? "", link: storeUrl("/") });
     // The customer just wrote, so we are inside the 24-hour window: plain text is allowed.
     if (reply) queueMessage(d, { channel: "whatsapp", to: digits, userId: user?.id, automation, body: reply });
-    return { inbound: true, reply: !!reply };
-  });
+    return { msg, name, reply: !!reply };
+  }
 }
 
 async function handleWhatsAppStatus(st: Obj) {
@@ -234,12 +290,18 @@ async function handleWhatsAppStatus(st: Obj) {
     if (status === "failed") {
       const err = arr(st.errors)[0] ?? {};
       m.status = "failed";
-      m.error = (Number(err.code) === 131047
+      const code = Number(err.code);
+      m.error = (code === 131047
         ? "Customer has not messaged you in 24 hours. Choose an approved WhatsApp template for this message."
-        : txt(obj(err.error_data).details) || txt(err.title) || txt(err.message) || "Meta reported a delivery failure").slice(0, 300);
+        : code === 131050
+          ? "Customer stopped marketing messages from you on WhatsApp"
+          : txt(obj(err.error_data).details) || txt(err.title) || txt(err.message) || "Meta reported a delivery failure").slice(0, 300);
+      if (code === 131050 && m.to) stopMarketing(d, m.to);
     } else if (["sent", "delivered", "read"].includes(status) && m.status !== "failed") {
       m.status = "sent";
       m.sentAt ??= Date.now();
+      if (status !== "sent") m.deliveredAt ??= Date.now();
+      if (status === "read") m.readAt ??= Date.now();
     }
   });
 }
@@ -248,20 +310,43 @@ async function handleSocialDm(platform: "instagram" | "facebook", accountId: str
   const s = rawIntegrations();
   const sender = txt(obj(ev.sender).id);
   const message = obj(ev.message);
-  const text = txt(message.text);
+  // A story that tags us arrives as a DM with a "story_mention" attachment and no text.
+  const mention = platform === "instagram" && arr(message.attachments).some((a) => txt(a.type) === "story_mention");
+  const text = txt(message.text) || (mention ? "📣 Mentioned you in their story" : "");
   const mid = txt(message.mid);
   // Echoes are our own outgoing messages; never treat them as customer messages.
   if (!sender || message.is_echo === true || sender === s.social.pageId || sender === s.social.igUserId || !text) return { inbound: false, reply: false };
   const stored = await mutate((d) => {
     if (mid && (d.integrationMessages ?? []).some((x) => x.direction === "in" && x.providerId === mid)) return null;
-    queueMessage(d, { channel: platform, direction: "in", from: sender, body: text, status: "received", accountId, threadId: sender, providerId: mid || undefined });
+    const known = (d.integrationMessages ?? []).find((x) => x.channel === platform && x.from === sender && !!x.contactName)?.contactName;
+    const msg = queueMessage(d, { channel: platform, direction: "in", from: sender, contactName: known, body: text, status: "received", accountId, threadId: sender, providerId: mid || undefined });
+    if (mention) msg.label = "story_mention";
     // One automatic reply per chat per day, otherwise two bots can reply to each other forever.
     const dayAgo = Date.now() - DAY;
     return { repliedRecently: (d.integrationMessages ?? []).some((x) => x.direction === "out" && x.threadId === sender && !!x.automation && x.createdAt >= dayAgo) };
   });
   if (!stored) return { inbound: false, reply: false };
   if (!s.social.enabled || !socialConfigured(s)) return { inbound: true, reply: false };
+  if (platform === "instagram") deliverLater(() => refreshIgProfile(sender, mid));
+  if (mention) return { inbound: true, reply: false };
   return { inbound: true, reply: await dmAgent(platform, accountId, sender, text, stored.repliedRecently) };
+}
+
+/** Ask Instagram who this sender is and whether they follow us; at most once a day per person. */
+async function refreshIgProfile(sender: string, mid: string) {
+  const checked = (db().integrationMessages ?? []).some((m) => m.channel === "instagram" && m.from === sender && m.igFollows !== undefined && m.createdAt > Date.now() - DAY);
+  if (checked) return;
+  const p = await igUserProfile(sender);
+  const handle = (p.username ?? "").toLowerCase();
+  await mutate((d) => {
+    for (const m of d.integrationMessages ?? []) {
+      if (m.channel !== "instagram" || m.from !== sender) continue;
+      if (handle) m.contactName ??= handle;
+      if (m.providerId === mid && typeof p.is_user_follow_business === "boolean") m.igFollows = p.is_user_follow_business;
+    }
+    const u = handle ? d.users.find((x) => x.igHandle === handle) : undefined;
+    if (u && typeof p.is_user_follow_business === "boolean") u.igOfficial = { follows: p.is_user_follow_business, at: Date.now() };
+  });
 }
 
 /** Store a new comment once, then let the comment agent decide (hide, hold, or reply by rule). */
@@ -336,7 +421,30 @@ export async function runIntegrationCron() {
   const posts = await publishDuePosts();
   // Instagram insights are best-effort: a Meta error here must not stop message delivery.
   const insights = await syncInstagram().then((r) => r?.media ?? 0).catch((e) => { console.error("[instagram sync]", metaErrorText(e)); return 0; });
-  return { abandoned, ...delivery, posts, insights };
+  await syncWaHealth().catch((e) => console.error("[whatsapp health]", metaErrorText(e)));
+  const purged = await mutate((d) => purgeOldChats(d));
+  await remindStatus().catch(() => {});
+  await ytDaily();
+  return { abandoned, ...delivery, posts, insights, purged };
+}
+
+/** Once a day: tell the owner what to post on WhatsApp Status today (Status has no official posting API). */
+async function remindStatus() {
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const plan = rawIntegrations().whatsapp.agent.statusPlan.find((p) => p.date === today && !p.done);
+  if (!plan || (db().socialAudit ?? []).some((a) => a.action === "Status reminder" && a.target === today)) return;
+  await mutate((d) => audit(d, { actor: "agent", action: "Status reminder", platform: "whatsapp", target: today, detail: plan.text, mode: "live" }));
+  await notifyAdmin(`📱 Today's WhatsApp Status:\n${plan.text}`);
+}
+
+/** Run best-effort work after the webhook response; a failure is logged, never shown to Meta. */
+function deliverLater(fn: () => Promise<unknown>) {
+  const safe = () => fn().catch((e) => console.error("[instagram profile]", metaErrorText(e)));
+  try {
+    after(safe);
+  } catch {
+    void safe();
+  }
 }
 
 /** Fire a Meta Purchase event without delaying the order response. */

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Download, Flame, Printer, RefreshCw, Send, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui";
@@ -11,7 +12,7 @@ import { useAct } from "../_ui";
 import { ago } from "../crm/ui-utils";
 import type { HubComment, HubData } from "./data";
 
-type Platform = "instagram" | "facebook";
+type Platform = "instagram" | "facebook" | "whatsapp";
 const num = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toLocaleString("en-IN"));
 const GREEN = "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300";
 const AMBER = "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
@@ -26,7 +27,7 @@ const MODES = [
 ] as const;
 
 /** One control for the whole agent: practice (dry run), live, or the kill switch. */
-export function SafetyBar({ hub }: { hub: HubData }) {
+export function SafetyBar({ hub, whatsapp }: { hub: HubData; whatsapp?: boolean }) {
   const { pending, act } = useAct();
   const a = hub.agent;
   const mode = a.paused || hub.envPaused ? "paused" : a.dryRun ? "practice" : "live";
@@ -50,7 +51,9 @@ export function SafetyBar({ hub }: { hub: HubData }) {
       </div>
       <p className="min-w-0 flex-1 basis-56 text-xs text-zinc-600 dark:text-zinc-400">
         {hub.envPaused ? "Paused on the server (AGENT_PAUSED=true). Remove it there to resume." : MODES.find(([id]) => id === mode)![3]}
-        <span className="block text-zinc-400 dark:text-zinc-500">Today: {hub.sentToday.dm}/{a.dmCap} auto DMs · {hub.sentToday.reply}/{a.replyCap} comment replies</span>
+        <span className="block text-zinc-400 dark:text-zinc-500">{whatsapp
+          ? `Today: ${hub.wa.today.sent} sent · ${hub.wa.today.blocked} stopped by safety rules${hub.wa.queued ? ` · ${hub.wa.queued} waiting` : ""}`
+          : `Today: ${hub.sentToday.dm}/${a.dmCap} auto DMs · ${hub.sentToday.reply}/${a.replyCap} comment replies`}</span>
       </p>
     </div>
   );
@@ -159,7 +162,37 @@ export function IgOverview({ hub }: { hub: HubData }) {
           </div>
         )}
       </section>
+      <EngagedCustomers rows={hub.engaged} />
     </div>
+  );
+}
+
+/** Per-customer Instagram activity, matched by the username they gave for the follow reward. */
+function EngagedCustomers({ rows }: { rows: HubData["engaged"] }) {
+  return (
+    <section className="card p-4">
+      <h3 className="font-semibold">Your customers on Instagram</h3>
+      <p className="mb-3 text-xs text-zinc-500">Customers who gave their username. Comments, DMs and story mentions come from Instagram; &quot;Follows&quot; is known once they DM you (Instagram does not share likes, shares or follower lists).</p>
+      {rows.length === 0 ? <p className="py-6 text-center text-sm text-zinc-500">No customer has given an Instagram username yet. They add it when they claim the follow reward in their account.</p> : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[560px] text-left text-sm">
+            <thead className="text-xs text-zinc-500"><tr>{["Customer", "Follows", "Comments", "DMs", "Story mentions", "Last active"].map((h) => <th key={h} className="p-2 font-medium">{h}</th>)}</tr></thead>
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="p-2"><Link href={`/admin/customers/${r.id}`} className="font-medium hover:underline">{r.name}</Link> <a href={`https://www.instagram.com/${r.handle}/`} target="_blank" rel="noreferrer" className="text-xs text-zinc-500 hover:underline">@{r.handle}</a></td>
+                  <td className="p-2">{r.follows ? <span className={`badge ${r.follows.ok ? GREEN : RED}`}>{r.follows.ok ? "Yes" : "No"}</span> : <span className={`badge ${GREY}`} title={r.claimed ? "Claimed the reward; not confirmed by Instagram yet" : undefined}>{r.claimed ? "Says yes" : "Unknown"}</span>}</td>
+                  <td className="p-2 tabular-nums">{r.comments}</td>
+                  <td className="p-2 tabular-nums">{r.dms}</td>
+                  <td className="p-2 tabular-nums">{r.mentions}</td>
+                  <td className="p-2 text-xs text-zinc-500">{r.lastAt ? ago(r.lastAt) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -256,7 +289,7 @@ const LABEL: Record<string, { text: string; tone: string }> = {
   lead: { text: "Wants to buy", tone: GREEN }, question: { text: "Question", tone: GREY }, compliment: { text: "Compliment", tone: GREY },
 };
 
-export function CommentsList({ comments, platform }: { comments: HubComment[]; platform: Platform }) {
+export function CommentsList({ comments, platform }: { comments: HubComment[]; platform: "instagram" | "facebook" }) {
   const { pending, act } = useAct();
   const [open, setOpen] = useState<HubComment | null>(null);
   const [text, setText] = useState("");

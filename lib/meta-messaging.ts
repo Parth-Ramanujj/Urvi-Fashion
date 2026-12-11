@@ -22,7 +22,7 @@ const page = () => {
 
 /** Meta error codes worth retrying: network, throttling and temporary outages. */
 export const transientMetaError = (e: unknown) =>
-  !(e instanceof MetaError) || [0, 1, 2, 4, 17, 32, 613, 80007, 130429, 131000, 131016].includes(e.code) || (e.code >= 500 && e.code < 600);
+  !(e instanceof MetaError) || [0, 1, 2, 4, 17, 32, 613, 80007, 130429, 131000, 131016, 131056].includes(e.code) || (e.code >= 500 && e.code < 600);
 
 /** Plain words for the errors a shop owner actually hits. */
 export function metaErrorText(e: unknown): string {
@@ -80,6 +80,69 @@ export async function sendWhatsAppTemplate(to: string, t: WhatsAppTemplateRef): 
     body: { messaging_product: "whatsapp", to, type: "template", template: { name: t.name, language: { code: t.lang }, components } },
   });
   return { id: res.messages?.[0]?.id };
+}
+
+/** Up to 3 quick-reply buttons (Meta limit), titles max 20 characters. Only inside the 24-hour window. */
+export async function sendWhatsAppButtons(to: string, text: string, buttons: { id: string; title: string }[]): Promise<{ id?: string }> {
+  const w = wa();
+  const res = await graph<{ messages?: { id: string }[] }>(`${w.phoneNumberId}/messages`, {
+    token: w.accessToken,
+    method: "POST",
+    body: {
+      messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive",
+      interactive: { type: "button", body: { text: text.slice(0, 1024) }, action: { buttons: buttons.slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id, title: b.title.slice(0, 20) } })) } },
+    },
+  });
+  return { id: res.messages?.[0]?.id };
+}
+
+/** Quality rating (GREEN / YELLOW / RED) and messaging limit of the connected number. */
+export async function waPhoneHealth(): Promise<{ quality?: string; limit?: string; nameStatus?: string }> {
+  const w = wa();
+  const r = await graph<{ quality_rating?: string; whatsapp_business_manager_messaging_limit?: string; name_status?: string }>(w.phoneNumberId, {
+    token: w.accessToken, query: { fields: "quality_rating,whatsapp_business_manager_messaging_limit,name_status" },
+  });
+  return { quality: r.quality_rating, limit: r.whatsapp_business_manager_messaging_limit, nameStatus: r.name_status };
+}
+
+export interface WaProfile { about?: string; address?: string; description?: string; email?: string; websites?: string[]; vertical?: string; profile_picture_url?: string }
+const PROFILE_FIELDS = "about,address,description,email,websites,vertical,profile_picture_url";
+
+export async function getWaProfile(): Promise<WaProfile> {
+  const w = wa();
+  const r = await graph<{ data?: WaProfile[] }>(`${w.phoneNumberId}/whatsapp_business_profile`, { token: w.accessToken, query: { fields: PROFILE_FIELDS } });
+  return r.data?.[0] ?? {};
+}
+
+export async function saveWaProfile(p: Omit<WaProfile, "profile_picture_url">) {
+  const w = wa();
+  await graph(`${w.phoneNumberId}/whatsapp_business_profile`, { token: w.accessToken, method: "POST", body: { messaging_product: "whatsapp", ...p } });
+}
+
+/** Submit a template for Meta's review. Body uses {{1}}, {{2}}… with one example value each. */
+export async function createWaTemplate(t: { name: string; category: "MARKETING" | "UTILITY"; language: string; body: string; examples: string[]; footer?: string }) {
+  const w = wa();
+  if (!w.businessAccountId) throw new MetaError("Add your WhatsApp Business Account ID in CRM settings first", 0);
+  const components: Record<string, unknown>[] = [{ type: "BODY", text: t.body, ...(t.examples.length ? { example: { body_text: [t.examples] } } : {}) }];
+  if (t.footer) components.push({ type: "FOOTER", text: t.footer.slice(0, 60) });
+  const r = await graph<{ id?: string; status?: string; category?: string }>(`${w.businessAccountId}/message_templates`, {
+    token: w.accessToken, method: "POST", body: { name: t.name, language: t.language, category: t.category, components },
+  });
+  templateCache = null;
+  return r;
+}
+
+/** Every template with its review status (approved, pending, rejected, paused). */
+export async function allWaTemplates(): Promise<(WaTemplate & { status: string })[]> {
+  const w = wa();
+  if (!w.businessAccountId) return [];
+  const res = await graph<{ data?: { name: string; language: string; status: string; category?: string; components?: { type: string; text?: string }[] }[] }>(
+    `${w.businessAccountId}/message_templates`, { token: w.accessToken, query: { fields: "name,language,status,category,components", limit: "200" } },
+  );
+  return (res.data ?? []).map((t) => {
+    const body = t.components?.find((c) => c.type === "BODY")?.text ?? "";
+    return { name: t.name, language: t.language, category: t.category, status: t.status, body, params: new Set(body.match(/\{\{\d+\}\}/g) ?? []).size };
+  });
 }
 
 export interface WaTemplate {
@@ -151,6 +214,12 @@ export async function sendSocialMessage(recipientId: string, text: string): Prom
     body: { recipient: { id: recipientId }, messaging_type: "RESPONSE", message: { text } },
   });
   return { id: res.message_id };
+}
+
+/** Username and follow status of someone who sent us an Instagram DM (Meta allows it only after they message us). */
+export async function igUserProfile(igsid: string) {
+  const s = page();
+  return graph<{ username?: string; name?: string; is_user_follow_business?: boolean }>(igsid, { token: s.pageToken, query: { fields: "username,name,is_user_follow_business" } });
 }
 
 /** Private DM to the person who wrote a comment (allowed once per comment, within 7 days). */

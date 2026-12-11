@@ -63,6 +63,8 @@ export async function saveIntegrationSettings(input: IntegrationSettingsInput) {
       d.integrations = {
         whatsapp: { ...stored.whatsapp, enabled: bool(w.enabled), autoReply: bool(w.autoReply), defaultCountryCode: country, rules },
         social: { ...stored.social, enabled: bool(social.enabled), autoReply: bool(social.autoReply), defaultReply },
+        // YouTube has its own tab; read it fresh so a connect that just happened is not lost.
+        youtube: mergeIntegrationDefaults(d.integrations).youtube,
         meta: {
           ...stored.meta,
           enabled: bool(m.enabled),

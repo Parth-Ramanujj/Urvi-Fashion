@@ -1,5 +1,7 @@
 // Quick assert-based checks for money & sizing logic: `npm run check`
 import assert from "node:assert/strict";
+import { openToken, sealToken } from "../lib/crypto.ts";
+import { commentKind, mergeComments, pctChange, toAnswer, totalsFromRow, ytReportText, rangeNext, shortWarnings, uploadProblems, buildDescription, cleanChapters, cleanHashtags, fitTags, fmtTime, parseTranscript, seoWarnings, tagsLength, auditChannel, brandingUpdate, channelPace, isQuestion, planSlots, formatKeywords, hasChapters, isoSeconds, parseKeywords, quotaCheck, ytBackoff, ytDay, ytRetryable, ytWriteGate, YT_DAILY_UNITS, YT_RESERVE } from "../lib/yt-core.ts";
 import { computeTotals, couponDiscount, unitPrice } from "../lib/pricing.ts";
 import { recommendSize } from "../lib/sizes.ts";
 import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, lifetimeSpend, maxRedeemable, migrate, spendByUser, tierOf } from "../lib/retention-core.ts";
@@ -10,6 +12,8 @@ import { applyAdminReset, buildBlankSeed, buildSeed } from "../lib/seed.ts";
 import { diff, fromSnapshot, snapshotOf, toRows, writePlan } from "../lib/store-diff.ts";
 import { change, dashboardStats, startOfDay } from "../app/admin/dashboard.ts";
 import { toCsv } from "../lib/csv.ts";
+import { maskPhone, quietUntil, templateName, waGate, waKind, waStats, waWantsStop } from "../lib/wa-core.ts";
+import { igEngagement, igHandle } from "../lib/ig-core.ts";
 import { backoffMs, buildReport, classifyComment, engagementRate, fitCaption, insightsStale, isSensitive, metricsFor, needsPartnershipLabel, nextSlot, outboundGate, parseEvents, retryable, unverifiedNumbers, usagePct, wantsHuman, wantsStop } from "../lib/ig-core.ts";
 import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "../lib/local-terms.ts";
 import { DEFAULT_AUTO_REPLY_RULES, ensureIntegrations, mergeIntegrationDefaults, matchAutoReply, phoneDigits, queueAutomation, queueMessage, renderTemplate, matchSocialRule, templateRef, whatsappChatId } from "../lib/automation-core.ts";
@@ -342,6 +346,205 @@ assert.ok(shopSearchTerms("Harij", "હારીજ").includes("kapda ni dukan h
   live.social.pageToken = "tok";
   delete (live.social as { agent?: unknown }).agent;
   assert.equal(mergeIntegrationDefaults(live).social.agent.dryRun, false); // a store that was already live keeps working after the update
+}
+
+// WhatsApp rules
+{
+  const H = 3_600_000;
+  // 2026-12-10 12:00 IST = 06:30 UTC
+  const noon = Date.UTC(2026, 11, 10, 6, 30);
+  const base = { kind: "marketing" as const, hasTemplate: true, now: noon, customer: false, recentMarketing: [], per2Days: 1, perMonth: 4, quietFrom: 21, quietTo: 9, consent: { marketing: true, optedOut: false } };
+  assert.equal(waGate(base).ok, true);
+  assert.equal(waGate({ ...base, consent: undefined }).ok, false); // no opt-in record → blocked
+  assert.equal(waGate({ ...base, consent: { marketing: false, optedOut: false } }).ok, false); // updates-only consent
+  assert.equal(waGate({ ...base, consent: { marketing: true, optedOut: true } }).ok, false); // STOP wins
+  assert.equal(waGate({ ...base, hasTemplate: false }).ok, false); // free text outside 24h
+  assert.equal(waGate({ ...base, hasTemplate: false, lastInboundAt: noon - 2 * H }).ok, true); // inside the window
+  assert.equal(waGate({ ...base, recentMarketing: [noon - 30 * H] }).ok, false); // 1 per 2 days
+  assert.equal(waGate({ ...base, recentMarketing: [noon - 3 * 24 * H, noon - 6 * 24 * H, noon - 9 * 24 * H, noon - 12 * 24 * H] }).ok, false); // 4 per month
+  assert.equal(waGate({ ...base, quality: "RED" }).ok, false);
+  assert.equal(waGate({ ...base, templatePaused: true }).ok, false);
+  const night = waGate({ ...base, now: Date.UTC(2026, 11, 10, 17, 0) }); // 22:30 IST
+  assert.ok(!night.ok && night.retryAt === Date.UTC(2026, 11, 11, 3, 30)); // waits until 9:00 IST
+  assert.equal(quietUntil(Date.UTC(2026, 11, 10, 1, 0), 21, 9), Date.UTC(2026, 11, 10, 3, 30)); // 06:30 IST → same morning
+  assert.equal(waGate({ ...base, kind: "utility", consent: undefined, customer: true }).ok, true); // order update to a buyer
+  assert.equal(waGate({ ...base, kind: "utility", consent: undefined }).ok, false);
+  assert.equal(waGate({ ...base, kind: "reply", consent: { marketing: false, optedOut: true }, hasTemplate: false, lastInboundAt: noon - H }).ok, true); // answering their question
+  assert.equal(waKind("campaign:abc"), "marketing");
+  assert.equal(waKind("order_shipped"), "utility");
+  assert.equal(waKind("wa_welcome"), "reply");
+  assert.equal(waKind("order_shipped", "MARKETING"), "marketing"); // Meta's category decides
+  for (const t of ["STOP", "band karo", "nahi joie", "મેસેજ બંધ કરો", "unsubscribe please"]) assert.ok(waWantsStop(t), t);
+  assert.ok(!waWantsStop("kurti nu size?"));
+  assert.equal(maskPhone("919876543210"), "•••3210");
+  assert.equal(templateName("Diwali Sale 2026!"), "diwali_sale_2026");
+  const s = waStats([
+    { channel: "whatsapp", direction: "in", status: "received", from: "1", createdAt: noon - 10 * 60_000 },
+    { channel: "whatsapp", direction: "out", status: "sent", to: "1", createdAt: noon - 5 * 60_000, deliveredAt: noon, readAt: noon, automation: "campaign:x" },
+    { channel: "whatsapp", direction: "out", status: "failed", to: "2", createdAt: noon, error: "Not sent: No marketing opt-in", automation: "campaign:x" },
+    { channel: "whatsapp", direction: "out", status: "failed", to: "3", createdAt: noon, error: "Meta error", automation: "campaign:x" },
+  ], [{ at: noon, source: "website account", marketing: true }], 30, noon + H);
+  assert.deepEqual([s.sent, s.delivered, s.read, s.failed, s.blocked, s.medianReplyMin, s.optIns], [1, 1, 1, 1, 1, 5, 1]);
+  assert.deepEqual(s.campaigns, [{ id: "x", sent: 1, delivered: 1, read: 1, failed: 2, replied: 0 }]);
+}
+
+// Instagram username from what a customer types
+assert.equal(igHandle("@Priya.Shah"), "priya.shah");
+assert.equal(igHandle("https://www.instagram.com/priya_shah/?hl=en"), "priya_shah");
+{
+  const m = (o: object) => ({ channel: "instagram", direction: "in", createdAt: 1, ...o });
+  const e = igEngagement([
+    m({ contactName: "priya", automation: "comment", createdAt: 5 }),
+    m({ contactName: "@Priya", createdAt: 9, igFollows: false }),
+    m({ contactName: "priya", createdAt: 12, igFollows: true }),
+    m({ contactName: "priya", label: "story_mention", createdAt: 7 }),
+    m({ contactName: "other", automation: "comment" }),
+    { channel: "whatsapp", direction: "in", contactName: "priya", createdAt: 20 },
+  ], "priya");
+  assert.deepEqual([e.comments, e.dms, e.mentions, e.score, e.lastAt], [1, 2, 1, 8, 12]);
+  assert.deepEqual(e.follows, { ok: true, at: 12 }); // the newest answer from Instagram wins
+  assert.equal(igEngagement([], "priya").follows, null);
+}
+for (const bad of ["", "@", "priya shah", ".priya", "priya.", "pri..ya", "a".repeat(31)]) assert.equal(igHandle(bad), "", bad);
+
+// YouTube: quota guard, kill switch / practice, token encryption, retries
+{
+  const now = Date.UTC(2026, 11, 11, 10); // 02:00 Pacific, 11 Dec
+  assert.equal(ytDay(now), "2026-12-11");
+  assert.equal(ytDay(Date.UTC(2026, 11, 11, 7)), "2026-12-10"); // still the 10th in California
+  const a = quotaCheck(undefined, "videos.update", now);
+  assert.ok(a.ok && a.next.units === 50);
+  const full = { day: "2026-12-11", units: YT_DAILY_UNITS - 10, uploads: 100, searches: 3 };
+  assert.equal(quotaCheck(full, "videos.update", now).ok, false);
+  assert.equal(quotaCheck(full, "videos.insert", now).ok, false, "own upload bucket of 100");
+  const s = quotaCheck(full, "search.list", now);
+  assert.ok(s.ok && s.next.searches === 4 && s.next.units === full.units, "search uses its own bucket, not units");
+  assert.ok(quotaCheck({ ...full, day: "2026-12-10" }, "videos.update", now).ok, "new day starts at zero");
+  const near = { day: "2026-12-11", units: YT_DAILY_UNITS - YT_RESERVE, uploads: 0, searches: 0 };
+  assert.ok(quotaCheck(near, "videos.list", now).ok && !quotaCheck(near, "videos.list", now, true).ok, "background jobs keep the reserve");
+  assert.equal(ytWriteGate("live", false), "live");
+  assert.equal(ytWriteGate("practice", false), "dry-run");
+  assert.equal(ytWriteGate("live", true), "blocked", "AGENT_PAUSED stops writes");
+  assert.equal(ytWriteGate("paused", false), "blocked");
+  const t = sealToken("1//refresh-token", "secret-a");
+  assert.ok(!t.includes("refresh"));
+  assert.equal(openToken(t, "secret-a"), "1//refresh-token");
+  assert.equal(openToken(t, "secret-b"), "", "wrong key");
+  assert.equal(openToken(t.slice(0, -2) + "xx", "secret-a"), "", "changed token");
+  assert.throws(() => sealToken("x", ""));
+  assert.ok(ytRetryable(503) && ytRetryable(403, "rateLimitExceeded") && !ytRetryable(403, "quotaExceeded") && !ytRetryable(400));
+  assert.ok(ytBackoff(2, () => 0.999) < 4_000 && ytBackoff(9, () => 0.999) < 8_000);
+}
+
+// YouTube channel audit
+{
+  assert.equal(isoSeconds("PT1H2M3S"), 3723);
+  assert.equal(isoSeconds("PT45S"), 45);
+  assert.equal(isoSeconds("P1DT1S"), 86401);
+  assert.equal(isoSeconds("nope"), 0);
+  assert.ok(hasChapters("Intro\n0:00 Start\n1:20 Fabric\n3:05 Price"));
+  assert.ok(!hasChapters("0:00 Start\n1:20 Fabric"), "needs three timestamps");
+  assert.ok(!hasChapters("Watch at 1:20 and 3:05 and 4:00"), "must start at 0:00");
+  const now = Date.UTC(2026, 11, 11);
+  const day = 86_400_000;
+  const v = (id: string, ageDays: number, o: Partial<import("../lib/yt-core.ts").AuditVideo> = {}) => ({ id, title: `Video ${id}`, description: "", publishedAt: now - ageDays * day, seconds: 600, tags: 0, captions: false, views: 100, likes: 0, comments: 0, ...o });
+  const empty = auditChannel({ description: "", keywords: "", playlists: 0, videos: [] }, now);
+  assert.ok(empty.findings[0].priority === "high" && empty.stats.lastUploadDays === null && empty.top.length === 0);
+  const a = auditChannel({ description: "x".repeat(400), keywords: "kurti", country: "IN", defaultLanguage: "gu", trailer: "t", playlists: 0, videos: [
+    v("a", 40, { views: 4000 }), v("b", 50, { seconds: 30, views: 90 }), v("c", 60, { captions: true, description: "0:00 a\n1:00 b\n2:00 c\n" + "y".repeat(120) }),
+    v("d", 70), v("e", 80), v("f", 90, { title: "HUGE DIWALI SALE TODAY" }), v("g", 3, { views: 9999 }),
+  ] }, now);
+  const areas = a.findings.map((x) => x.area);
+  assert.ok(areas.includes("Playlists") && areas.includes("Chapters") && areas.includes("Captions") && areas.includes("Titles"));
+  assert.ok(!areas.includes("Uploads"), "uploaded 3 days ago");
+  assert.deepEqual([a.stats.videos, a.stats.shorts, a.stats.long], [7, 1, 6]);
+  assert.equal(a.top[0].id, "a", "a 3-day-old video is not ranked yet");
+  assert.ok(!a.top.some((r) => r.id === "g"));
+  assert.ok(a.bottom.length === 1 && a.bottom[0].id === "f", "lowest views per day, not in the top list");
+  assert.ok(a.score < 100 && a.score >= 0);
+  assert.ok(a.findings.every((x, i, all) => i === 0 || ["high", "medium", "low"].indexOf(all[i - 1].priority) <= ["high", "medium", "low"].indexOf(x.priority)), "sorted by priority");
+  assert.equal(formatKeywords(["kurti", "Ahmedabad kids wear", ' "bad" ', ""]), 'kurti "Ahmedabad kids wear" bad');
+  assert.ok(formatKeywords(Array(200).fill("abcdef")).length <= 500);
+  assert.deepEqual(parseKeywords('kurti "kids wear" lehenga'), ["kurti", "kids wear", "lehenga"]);
+  const b = brandingUpdate({ description: "old", keywords: "old", country: "IN", defaultLanguage: "gu", unsubscribedTrailer: "abc" }, { description: "new", keywords: "k" });
+  assert.deepEqual(b, { country: "IN", defaultLanguage: "gu", unsubscribedTrailer: "abc", description: "new", keywords: "k" }, "keeps the fields YouTube would otherwise clear");
+}
+
+// YouTube planner
+{
+  assert.ok(isQuestion("Is this available in size 8?") && isQuestion("aa dress ni price ketla che") && isQuestion("ye kitne ka hai bhai"));
+  assert.ok(!isQuestion("Beautiful collection!") && !isQuestion("nice") && !isQuestion("Superb work, loved it"));
+  const dec = planSlots("2026-12", { long: 1, shorts: 3, community: 1 });
+  assert.ok(dec.every((s) => s.date.startsWith("2026-12-")), "stays inside the month");
+  const n = (t: string) => dec.filter((s) => s.type === t).length;
+  assert.ok(n("long") >= 4 && n("long") <= 5 && n("short") >= 12 && n("short") <= 15, `${n("long")} long, ${n("short")} shorts`);
+  assert.deepEqual(dec.map((s) => s.date), [...dec.map((s) => s.date)].sort(), "sorted by date");
+  assert.equal(planSlots("2026-02", { long: 0, shorts: 0, community: 0 }).length, 0);
+  assert.ok(planSlots("2026-02", { long: 7, shorts: 0, community: 0 }).length === 28, "never more than one of a type per day");
+  const now = Date.UTC(2026, 11, 11), day = 86_400_000;
+  assert.deepEqual(channelPace([{ views: 10, publishedAt: now - 2 * day }, { views: 30, publishedAt: now - 32 * day }, { views: 20, publishedAt: now - 17 * day }], now), { medianViews: 20, perMonth: 2, lastUploadDays: 2 });
+  assert.deepEqual(channelPace([], now), { medianViews: null, perMonth: null, lastUploadDays: null });
+}
+
+// YouTube scripts, SEO and chapters
+{
+  assert.equal(fmtTime(75), "1:15");
+  assert.equal(fmtTime(3723), "1:02:03");
+  const srt = parseTranscript("1\n00:00:01,000 --> 00:00:04,000\nHello friends\n\n2\n00:01:05,500 --> 00:01:08,000\nThis fabric is <b>cotton</b>\nvery soft\n");
+  assert.deepEqual(srt, [{ t: 1, text: "Hello friends" }, { t: 65, text: "This fabric is cotton very soft" }]);
+  const vtt = parseTranscript("WEBVTT\n\n00:10.000 --> 00:12.000\nSize guide\n");
+  assert.deepEqual(vtt, [{ t: 10, text: "Size guide" }]);
+  assert.deepEqual(parseTranscript("0:00\nIntro\n1:20\nPrice\n2:05 - Wash care"), [{ t: 0, text: "Intro" }, { t: 80, text: "Price" }, { t: 125, text: "Wash care" }]);
+  assert.deepEqual(cleanChapters([{ t: 5, title: "Intro" }, { t: 60, title: "Fabric" }, { t: 65, title: "Too close" }, { t: 130, title: "Price" }]), ["0:00 Intro", "1:00 Fabric", "2:10 Price"]);
+  assert.deepEqual(cleanChapters([{ t: 0, title: "A" }, { t: 30, title: "B" }]), [], "fewer than three");
+  assert.deepEqual(cleanChapters([{ t: 0, title: "A" }, { t: 30, title: "B" }, { t: 95, title: "C" }], 100), [], "a chapter must not start in the last 10 seconds");
+  assert.equal(tagsLength(["kurti", "kids wear"]), 5 + 11 + 1);
+  const many = fitTags(Array.from({ length: 80 }, (_, i) => `ethnic wear ${i}`));
+  assert.ok(tagsLength(many) <= 500 && many.length > 10);
+  assert.deepEqual(fitTags(["Kurti", "kurti", "a<b", "x".repeat(101)]), ["Kurti", "a b"]);
+  assert.deepEqual(cleanHashtags(["kidswear", "#Navratri", "kids wear!", "#", "a", "b2", "c3", "d4", "e5"]), ["#kidswear", "#Navratri", "#b2", "#c3", "#d4"], "no duplicates, at most 5");
+  assert.deepEqual(seoWarnings({ title: "Navratri chaniya choli for girls – try-on", description: "Five festive chaniya cholis for girls aged 4 to 12, with fit and fabric close-ups.\nShop the look on our website.", tags: ["chaniya choli"], keyword: "chaniya choli" }), []);
+  const bad = seoWarnings({ title: "SHOCKING SALE YOU WON'T BELIEVE THIS PRICE TODAY ONLY FOR KIDS WEAR AHMEDABAD", description: "buy", tags: [], keyword: "lehenga" });
+  assert.ok(bad.length >= 4, bad.join(" | "));
+  const desc = buildDescription("Try-on of 5 dresses.\n0:00 old chapter\n", ["0:00 Intro", "1:00 Fabric", "2:10 Price"], ["#kidswear"]);
+  assert.equal(desc, "Try-on of 5 dresses.\n\nChapters\n0:00 Intro\n1:00 Fabric\n2:10 Price\n\n#kidswear", "old timestamps replaced, hashtags last");
+}
+
+// YouTube upload rules
+{
+  const now = Date.UTC(2026, 11, 11);
+  const ok = { approved: true, madeForKids: false, synthetic: false, paidPromotion: false, privacy: "private", size: 1e8, type: "video/mp4" };
+  assert.deepEqual(uploadProblems(ok, now), []);
+  assert.equal(uploadProblems({ ...ok, madeForKids: undefined, synthetic: undefined, paidPromotion: undefined }, now).length, 3, "the three questions are never guessed");
+  assert.equal(uploadProblems({ ...ok, alreadyUploaded: "abc" }, now).length, 1, "duplicate guard");
+  assert.equal(uploadProblems({ ...ok, privacy: "public", publishAt: now + 86_400_000 }, now).length, 1, "schedule needs private");
+  assert.equal(uploadProblems({ ...ok, publishAt: now + 60_000 }, now).length, 1, "too soon");
+  assert.equal(uploadProblems({ ...ok, type: "image/png" }, now).length, 1);
+  assert.equal(rangeNext("bytes=0-999999"), 1_000_000);
+  assert.equal(rangeNext(null), 0);
+  assert.equal(shortWarnings("short", { seconds: 40, width: 1920, height: 1080 }).length, 1);
+  assert.equal(shortWarnings("short", { seconds: 40, width: 1080, height: 1920 }).length, 0);
+  assert.equal(shortWarnings("long", { seconds: 60, width: 1080, height: 1920 }).length, 1);
+}
+
+// YouTube comments and reports
+{
+  assert.equal(commentKind("kya ye cotton hai"), "question");
+  assert.equal(commentKind("price ketla che"), "lead");
+  assert.equal(commentKind("Beautiful dress!"), "compliment");
+  assert.equal(commentKind("worst quality, I want a refund"), "complaint");
+  const base = { videoId: "v", author: "a", likes: 0, replies: 0, held: false };
+  const old = mergeComments([], [{ ...base, id: "1", text: "size 10 available?", at: 1 }]);
+  old[0].status = "replied"; old[0].draft = "Yes";
+  const merged = mergeComments(old, [{ ...base, id: "1", text: "size 10 available?", at: 1 }, { ...base, id: "2", text: "nice", at: 2 }]);
+  assert.deepEqual(merged.map((c) => [c.id, c.status, c.draft]), [["2", "new", undefined], ["1", "replied", "Yes"]], "keeps our status and draft");
+  const queue = toAnswer(mergeComments([], [{ ...base, id: "q", text: "price?", at: 5 }, { ...base, id: "c", text: "fake product, refund", at: 1 }, { ...base, id: "s", text: "check my channel", at: 9 }, { ...base, id: "h", text: "where to buy?", at: 9, held: true }]));
+  assert.deepEqual(queue.map((c) => c.id).slice(0, 2), ["c", "q"], "complaints first; held ones wait in their own list");
+  assert.equal(pctChange(150, 100), 50);
+  assert.equal(pctChange(5, 0), null);
+  const t = totalsFromRow([1200, 600, 95, 30, 5, 80, 10, 4]);
+  const text = ytReportText({ at: 0, from: "2026-11-13", to: "2026-12-10", cur: t, prev: totalsFromRow([1000, 500, 90, 10, 2, 50, 5, 1]), daily: [], types: [], top: [{ id: "x", title: "Size guide", views: 700, minutes: 300, avgPct: 40 }], sources: [{ source: "YT_SEARCH", views: 500 }] }, "Threadly", 3);
+  assert.ok(text.includes("Views: 1,200 (+20%)") && text.includes("+25") && text.includes("1:35") && text.includes("YouTube search") && text.includes("3 comments"), text);
 }
 
 console.log("selfcheck: all passed");

@@ -313,6 +313,45 @@ export async function setUserRole(id: string, role: Role) {
   });
 }
 
+/** Remove an abusive/fake review and take its stars back out of the product's average. */
+/** After looking in the Instagram / Facebook app: does this customer really follow us? */
+export async function setFollowCheck(userId: string, linkId: string, ok: boolean | null) {
+  return run(async () => {
+    const me = await requireUser("admin");
+    await mutate((d) => {
+      const u = d.users.find((x) => x.id === str(userId, 40));
+      if (!u) fail("Customer not found");
+      const id = str(linkId, 40);
+      u!.followChecks ??= {};
+      if (ok === null) delete u!.followChecks[id];
+      else u!.followChecks[id] = { ok: ok === true, at: Date.now(), by: me.name };
+    });
+    revalidatePath(`/admin/customers/${userId}`);
+    revalidatePath("/admin/customers");
+    return { ok: true };
+  });
+}
+
+export async function deleteReview(id: string) {
+  return run(async () => {
+    await requireUser("admin");
+    let slug = "";
+    await mutate((d) => {
+      const i = d.reviews.findIndex((r) => r.id === id);
+      if (i < 0) fail("Review not found");
+      const [r] = d.reviews.splice(i, 1);
+      const p = d.products.find((x) => x.id === r.productId);
+      if (p) {
+        slug = p.slug;
+        p.ratingCount = Math.max(0, p.ratingCount - 1);
+        p.rating = p.ratingCount ? Math.round(Math.max(0, Math.min(5, (p.rating * (p.ratingCount + 1) - r.rating) / p.ratingCount)) * 10) / 10 : 0;
+      }
+    });
+    if (slug) revalidatePath(`/product/${slug}`);
+    revalidatePath("/admin/reviews");
+  });
+}
+
 export async function adminReplyTicket(id: string, message: string, resolve = false) {
   return run(async () => {
     await requireUser("admin");

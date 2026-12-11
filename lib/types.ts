@@ -89,6 +89,12 @@ export interface User {
   specialEvent?: { label: string; date: string };
   /** Social platforms whose follow reward was claimed. */
   socialClaimed?: string[];
+  /** Instagram username the customer gave when claiming the follow reward (lowercase, no @). */
+  igHandle?: string;
+  /** Follow status straight from Instagram (only known once the customer has sent us a DM). */
+  igOfficial?: { follows: boolean; at: number };
+  /** Admin checked in the Instagram / Facebook app whether this customer really follows (link id → result). */
+  followChecks?: Record<string, { ok: boolean; at: number; by: string }>;
   /** Delivery partners: the city they serve. */
   city?: string;
   /** CRM profile used by the WhatsApp / social integration. */
@@ -212,6 +218,8 @@ export interface DB {
   /** Every outbound social action (or blocked / dry-run attempt): who, what, when. */
   socialAudit?: SocialAudit[];
   socialLeads?: SocialLead[];
+  /** WhatsApp consent records: who agreed to receive messages, how, when and with what wording. */
+  waConsents?: WaConsent[];
   igDaily?: IgDaily[];
   igMedia?: IgMedia[];
   /** HMAC of the last ADMIN_RESET_PASSWORD applied, so each value resets the password only once. */
@@ -275,12 +283,17 @@ export interface IntegrationMessage {
   status: "queued" | "sending" | "sent" | "failed" | "received" | "skipped" | "review";
   /** Comment class set by the comment agent (question, complaint, spam…). */
   label?: string;
+  /** Instagram DMs: does the sender follow us, per Meta's User Profile API (checked at most once a day). */
+  igFollows?: boolean;
   error?: string;
   providerId?: string;
   accountId?: string;
   threadId?: string;
   createdAt: number;
   sentAt?: number;
+  /** WhatsApp delivery receipts. */
+  deliveredAt?: number;
+  readAt?: number;
   claimedAt?: number;
   /** Random token of the delivery run that currently owns a "sending" claim. */
   claimToken?: string;
@@ -363,23 +376,149 @@ export interface SocialAgentSettings {
   storiesAt?: number;
 }
 
+export interface YtAudit {
+  at: number;
+  result: import("./yt-core").ChannelAudit;
+  branding: import("./yt-core").BrandingChannel;
+  /** AI advice; every number in it was checked against the audit data. */
+  ai?: { at: number; summary: string; todo: string[]; description: string; keywords: string[] };
+}
+
+export interface YtRival { id: string; handle: string; title: string; subscribers?: number; videos?: number; views?: number; medianViews: number | null; perMonth: number | null; lastUploadDays: number | null; at: number }
+export interface YtPlanItem {
+  id: string;
+  date: string;
+  type: "long" | "short" | "community";
+  title: string;
+  idea: string;
+  goal: string;
+  /** Why this topic: a search term, a viewer question, a festival, a top video… */
+  source?: string;
+  status: "idea" | "planned" | "done";
+  /** Script, chapters, SEO and thumbnail made in the Create tab. */
+  pack?: YtPack;
+}
+
+export type { YtAnalytics, YtComment } from "./yt-core.ts";
+import type { YtAnalytics, YtComment } from "./yt-core.ts";
+
+export interface YtPack {
+  script?: string;
+  /** Pasted transcript (SRT, VTT or timestamped lines) used to make chapters. */
+  transcript?: string;
+  chapters?: string[];
+  /** AI draft; the owner picks from it. */
+  seo?: { titles: string[]; description: string; tags: string[]; hashtags: string[]; thumbs: { text: string; scene: string }[]; keyword: string; at: number };
+  /** What the owner approved for upload. */
+  final?: { title: string; description: string; tags: string[]; category: string; language: string };
+  thumbUrl?: string;
+  /** Set once YouTube has the video: the duplicate guard. */
+  video?: { id: string; at: number; by: string; privacy: string; publishAt?: number; playlistId?: string };
+  /** Steps after upload that are done (each runs once). */
+  after?: { thumb?: boolean; playlist?: boolean; captions?: boolean };
+}
+
+/** The store's own YouTube channel, connected through Google OAuth. */
+export interface YtSettings {
+  /** practice = writes are only noted; live = writes happen; paused = no writes at all. New channels start in practice. */
+  mode: "practice" | "live" | "paused";
+  /** Google refresh token, AES-GCM encrypted (lib/yt-core sealToken). Never sent to the browser. */
+  refreshToken?: string;
+  scopes?: string[];
+  channel?: { id: string; title: string; handle?: string; thumb?: string; subscribers?: number; hiddenSubscribers?: boolean; videos?: number; views?: number; fetchedAt: number };
+  connectedAt?: number;
+  connectedBy?: string;
+  quota?: { day: string; units: number; uploads: number; searches: number };
+  /** Made for Kids default for uploads (COPPA). Unset = ask on every upload; never guessed. */
+  madeForKids?: boolean;
+  /** Publish without approval. Off unless the owner turns it on. */
+  autoPublish: boolean;
+  /** Latest channel audit. Holds YouTube data, so it is deleted after 30 days (Developer Policies). */
+  lastAudit?: YtAudit;
+  /** Search terms and viewer questions (YouTube data: deleted after 30 days). */
+  research?: { at: number; searchTerms: { term: string; views: number }[]; questions: { text: string; videoId: string; at: number }[]; commentsAllowed: boolean };
+  /** Other channels to compare with, public numbers only (deleted after 30 days unless refreshed). */
+  rivals?: YtRival[];
+  /** Content calendar: our own plan, kept until deleted. */
+  plan?: YtPlanItem[];
+  /** Comments on our own videos (YouTube data: dropped when not refreshed for 30 days). */
+  comments?: { at: number; list: YtComment[] };
+  /** Last analytics pull (YouTube data: dropped after 30 days). */
+  analytics?: YtAnalytics;
+  /** When the weekly Telegram report last went out. */
+  reportAt?: number;
+  /** Upload in progress. The session URL lets anyone with it send bytes, so it stays on the server. */
+  upload?: { itemId: string; uri: string; size: number; type: string; at: number; by: string; privacy: string; publishAt?: number; playlistId?: string };
+  /** Last connection problem, shown on the YouTube tab (e.g. access was revoked in Google). */
+  error?: string;
+}
+
 export interface SocialAudit {
   id: string;
   at: number;
   /** Admin name, or "agent" for automation. */
   actor: string;
   action: string;
-  platform: "instagram" | "facebook" | "all";
+  platform: "instagram" | "facebook" | "whatsapp" | "youtube" | "all";
   target?: string;
   detail?: string;
   mode: "live" | "dry-run" | "blocked";
   reason?: string;
 }
 
+/** Consent to receive WhatsApp messages, kept as proof (Meta opt-in policy, India DPDP Act). */
+export interface WaConsent {
+  /** Phone digits with country code. */
+  id: string;
+  name?: string;
+  userId?: string;
+  /** Agreed to offers (marketing), not only order updates. */
+  marketing: boolean;
+  /** website form, whatsapp chat, qr, in-store, checkout… */
+  source: string;
+  /** The exact consent text the person saw. */
+  wording: string;
+  at: number;
+  /** "customer" or the admin who recorded an in-store consent. */
+  by: string;
+  optedOutAt?: number;
+  /** Click-to-WhatsApp ad or link that brought them. */
+  referral?: string;
+}
+
+export interface WaSettings {
+  /** Send a welcome with "get offers?" buttons to a new contact. */
+  welcome: boolean;
+  welcomeText: string;
+  /** Offers per customer: at most this many per 2 days and per month. */
+  per2Days: number;
+  perMonth: number;
+  /** No offers between these hours (IST). */
+  quietFrom: number;
+  quietTo: number;
+  /** Working hours (IST); outside them customers get afterHoursText once. */
+  hoursFrom: number;
+  hoursTo: number;
+  afterHoursText: string;
+  /** Rupees per delivered template, copied from Meta's rate card (owner updates it). */
+  priceMarketing: number;
+  priceUtility: number;
+  /** From Meta: GREEN, YELLOW, RED, NA, UNKNOWN. */
+  quality?: string;
+  limit?: string;
+  qualityAt?: number;
+  /** Templates Meta paused, disabled or rejected (name → reason). */
+  templateAlerts: Record<string, string>;
+  /** Last campaign test send to the owner's own number. */
+  lastTest?: { template: string; at: number };
+  /** WhatsApp Status plan: posted by hand (no official API exists). */
+  statusPlan: { date: string; text: string; done?: boolean }[];
+}
+
 export interface SocialLead {
   /** platform:senderId */
   id: string;
-  platform: "instagram" | "facebook";
+  platform: "instagram" | "facebook" | "whatsapp";
   threadId: string;
   name?: string;
   phone?: string;
@@ -440,6 +579,7 @@ export interface IntegrationSettings {
     autoReply: boolean;
     defaultCountryCode: string;
     rules: WhatsAppAutoReplyRule[];
+    agent: WaSettings;
   };
   social: {
     enabled: boolean;
@@ -470,6 +610,7 @@ export interface IntegrationSettings {
     pageId: string;
     testEventCode: string;
   };
+  youtube: YtSettings;
   automations: Automation[];
   lastSyncAt?: number;
   lastWebhookAt?: number;

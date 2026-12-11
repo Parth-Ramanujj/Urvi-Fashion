@@ -8,7 +8,7 @@ import { classifyComment, fitCaption, insightsStale, isSensitive, outboundGate, 
 import { rawIntegrations } from "./integration-settings";
 import { askJson, ask, llmConfigured } from "./llm";
 import { MetaError, metaBusy } from "./meta";
-import { likeComment, metaErrorText, privateReply, publishPost, replyToComment, sendSocialMessage } from "./meta-messaging";
+import { likeComment, metaErrorText, privateReply, publishPost, replyToComment, sendSocialMessage, sendWhatsAppText } from "./meta-messaging";
 import type { DB, IgDaily, IgMedia, SocialAgentSettings, SocialAudit, SocialLead, SocialPost } from "./types";
 
 /*
@@ -17,7 +17,7 @@ import type { DB, IgDaily, IgMedia, SocialAgentSettings, SocialAudit, SocialLead
  * It only ever answers people who wrote or commented first, on the store's own account.
  */
 
-type Platform = "instagram" | "facebook";
+type Platform = "instagram" | "facebook" | "whatsapp";
 const DAY = 86_400_000;
 
 /** Agent settings with the AGENT_PAUSED=true environment kill switch applied. */
@@ -85,7 +85,7 @@ export async function automated(o: Outbound): Promise<"sent" | "dry-run" | "bloc
   const since = Date.now() - DAY;
   const isComment = (x?: string) => !!x?.startsWith("comment_");
   const sentToday = (db().integrationMessages ?? []).filter((m) =>
-    m.direction === "out" && (m.channel === "instagram" || m.channel === "facebook") && m.status === "sent" && !!m.automation && m.createdAt >= since && isComment(m.automation) === (o.kind !== "dm")).length;
+    m.direction === "out" && m.channel === o.platform && m.status === "sent" && !!m.automation && m.createdAt >= since && isComment(m.automation) === (o.kind !== "dm")).length;
   const gate = outboundGate({ paused: a.paused, dryRun: a.dryRun, sentToday, cap: o.kind === "dm" ? a.dmCap : a.replyCap, busy: metaBusy(), now: Date.now() });
   let error = gate.reason, providerId: string | undefined, failed = false;
   if (gate.mode === "live") {
@@ -156,9 +156,9 @@ export async function dmAgent(platform: Platform, accountId: string, sender: str
   const a = agentState();
   const lead = (db().socialLeads ?? []).find((l) => l.id === `${platform}:${sender}`);
   if (lead?.optedOut || lead?.handoff) return false;
-  const say = (body: string, automation: string) => automated({ platform, kind: "dm", to: sender, threadId: sender, accountId, body, automation, send: () => sendSocialMessage(sender, body) });
+  const say = (body: string, automation: string) => automated({ platform, kind: "dm", to: sender, threadId: sender, accountId, body, automation, send: () => (platform === "whatsapp" ? sendWhatsAppText(sender, body) : sendSocialMessage(sender, body)) });
 
-  if (wantsStop(text)) {
+  if (platform !== "whatsapp" && wantsStop(text)) {
     await upsertLead(platform, sender, { optedOut: true });
     await mutate((d) => audit(d, { actor: "agent", action: "Stop automation (customer opted out)", platform, target: sender, detail: text, mode: "live" }));
     await notifyAdmin(`🔕 ${platform} chat asked to stop automatic messages: "${text.slice(0, 200)}"`);
@@ -166,7 +166,7 @@ export async function dmAgent(platform: Platform, accountId: string, sender: str
   }
   if (wantsHuman(text)) return handoff(platform, sender, text, say);
 
-  const rule = matchSocialRule(s.social.rules, platform, "dms", text);
+  const rule = platform === "whatsapp" ? undefined : matchSocialRule(s.social.rules, platform, "dms", text);
   if (rule) {
     // One rule reply per chat per day, otherwise two bots can answer each other forever.
     if (repliedRecently) return false;
@@ -180,7 +180,7 @@ export async function dmAgent(platform: Platform, accountId: string, sender: str
     later(() => aiDm(platform, sender, text, a, say));
     return false;
   }
-  if (!s.social.autoReply || repliedRecently) return false;
+  if (platform === "whatsapp" || !s.social.autoReply || repliedRecently) return false;
   const body = socialText(s.social.defaultReply, "");
   return !!body && (await say(body, "social_auto_reply")) === "sent";
 }
@@ -201,9 +201,9 @@ async function aiDm(platform: Platform, sender: string, text: string, a: SocialA
   // Loop guard: a chat gets at most 10 AI answers a day.
   if (all.filter((m) => m.automation === "agent_ai" && m.createdAt >= Date.now() - DAY).length >= 10) return;
   const conversation = all.slice(0, 8).reverse().map((m) => ({ from: m.direction === "in" ? "customer" : "store", text: m.body }));
-  const system = `You answer Instagram / Facebook direct messages for "${db().brand?.name ?? "our store"}", an online clothing store.
+  const system = `You answer ${platform === "whatsapp" ? "WhatsApp" : "Instagram / Facebook direct"} messages for "${db().brand?.name ?? "our store"}", an online clothing store. You only help with this store's products, orders and policies; politely decline anything else (you are not a general-purpose assistant).
 Voice: ${a.brandVoice}
-Write the reply in ${LANGUAGE[a.language]}.
+Reply in the customer's own language and script (Gujarati, Hindi or English). If unclear, use ${LANGUAGE[a.language]}.
 
 Rules:
 - Answer ONLY from the knowledge base below. Never invent a price, stock level, discount, delivery time, policy or promise.
@@ -249,7 +249,7 @@ ${a.knowledgeBase.slice(0, 12000)}
 
 /* ---------------- Comment agent (the store's own posts only) ---------------- */
 /** Called once per new comment (the webhook dedupes by comment id), so nobody is answered twice. */
-export async function commentAgent(platform: Platform, commentId: string, text: string, fromId: string, username: string) {
+export async function commentAgent(platform: "instagram" | "facebook", commentId: string, text: string, fromId: string, username: string) {
   const s = rawIntegrations();
   const a = agentState();
   const cls = classifyComment(text);

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Bot, CalendarDays, ChartColumn, ChevronRight, CircleCheck, ExternalLink, LayoutDashboard, MessageSquare, Users, Zap, type LucideIcon } from "lucide-react";
+import { Bot, CalendarDays, ChartColumn, ChevronRight, CircleCheck, Clock, ExternalLink, FileText, LayoutDashboard, Megaphone, MessageSquare, Settings, Users, Zap, type LucideIcon } from "lucide-react";
 import { AutomationPanel } from "../crm/AutomationPanel";
 import { InboxView } from "../crm/InboxPanel";
 import { SocialPanel } from "../crm/SocialPanel";
@@ -9,24 +9,27 @@ import type { CrmData } from "../crm/types";
 import { BrandIcon } from "./BrandIcon";
 import type { HubData } from "./data";
 import { AgentPanel, CommentsList, IgOverview, IgReports, LeadsPanel, ReviewQueue, SafetyBar } from "./Panels";
+import { YouTube } from "./YouTubePanels";
+import { WaContacts, WaOffers, WaOverview, WaSettings, WaStatus, WaTemplates } from "./WhatsAppPanels";
 
-export type PlatformId = "instagram" | "facebook" | "whatsapp";
+export type PlatformId = "instagram" | "facebook" | "whatsapp" | "youtube";
 
 /** One section per social account: pick the platform on top, then work inside its own tabs. */
 export function SocialHub({ crm, hub, platform }: { crm: CrmData; hub: HubData; platform: PlatformId }) {
   const s = crm.settings;
-  const unread = (p: PlatformId) => (p === "whatsapp" ? crm.conversations : crm.threads.filter((t) => t.platform === p)).reduce((n, c) => n + c.unread, 0);
+  const unread = (p: PlatformId) => (p === "youtube" ? [] : p === "whatsapp" ? crm.conversations : crm.threads.filter((t) => t.platform === p)).reduce((n, c) => n + c.unread, 0);
   const accounts = [
     { id: "instagram" as const, name: "Instagram", connected: s.social.configured && !!s.social.igUserId, handle: s.social.igUsername ? `@${s.social.igUsername}` : "", url: s.social.igUsername ? `https://www.instagram.com/${s.social.igUsername}/` : "" },
     { id: "facebook" as const, name: "Facebook", connected: s.social.configured, handle: s.social.pageName ?? "", url: s.social.pageId ? `https://www.facebook.com/${s.social.pageId}` : "" },
     { id: "whatsapp" as const, name: "WhatsApp", connected: s.whatsapp.configured, handle: s.whatsapp.displayPhone || s.whatsapp.verifiedName || "", url: "" },
+    { id: "youtube" as const, name: "YouTube", connected: hub.yt.connected, handle: hub.yt.channel?.handle || hub.yt.channel?.title || "", url: hub.yt.channel ? `https://www.youtube.com/channel/${hub.yt.channel.id}` : "" },
   ];
   const active = accounts.find((a) => a.id === platform)!;
 
   return (
     <div className="space-y-4">
-      {/* Always one row: on a phone the icon sits above the name so three accounts fit side by side. */}
-      <nav aria-label="Social accounts" className="no-print grid grid-cols-3 gap-2 sm:gap-3">
+      {/* Always one row: on a phone the icon sits above the name so four accounts fit side by side. */}
+      <nav aria-label="Social accounts" className="no-print grid grid-cols-4 gap-2 sm:gap-3">
         {accounts.map((a) => (
           <Link key={a.id} href={`/admin/social?p=${a.id}`} aria-current={a.id === platform ? "page" : undefined}
             className={`card relative flex flex-col items-center gap-1.5 p-2.5 text-center transition sm:flex-row sm:gap-3 sm:p-3.5 sm:text-left ${a.id === platform ? "ring-2 ring-zinc-900 dark:ring-white" : "hover:border-zinc-400"}`}>
@@ -44,7 +47,9 @@ export function SocialHub({ crm, hub, platform }: { crm: CrmData; hub: HubData; 
         ))}
       </nav>
 
-      {!active.connected ? (
+      {platform === "youtube" ? (
+        <YouTube hub={hub} />
+      ) : !active.connected ? (
         <div className="card space-y-3 p-8 text-center">
           <BrandIcon id={active.id} className="mx-auto size-12" />
           <p className="font-semibold">{active.name} is not connected yet</p>
@@ -52,7 +57,7 @@ export function SocialHub({ crm, hub, platform }: { crm: CrmData; hub: HubData; 
           <Link href="/admin/crm?tab=settings" className="btn-brand inline-flex">Connect {active.name}</Link>
         </div>
       ) : platform === "whatsapp" ? (
-        <WhatsApp crm={crm} />
+        <WhatsApp crm={crm} hub={hub} />
       ) : (
         <Social key={platform} crm={crm} hub={hub} platform={platform} url={active.url} />
       )}
@@ -63,7 +68,7 @@ export function SocialHub({ crm, hub, platform }: { crm: CrmData; hub: HubData; 
 function Tabs<T extends string>({ tabs, tab, onTab }: { tabs: [T, string, LucideIcon, number?][]; tab: T; onTab: (t: T) => void }) {
   return (
     // Phone: a tidy grid, every tab visible without sideways scrolling. Wider screens: one row.
-    <div style={{ gridTemplateColumns: `repeat(${Math.min(3, tabs.length)}, minmax(0, 1fr))` }}
+    <div style={{ gridTemplateColumns: `repeat(${tabs.length > 6 ? 4 : Math.min(3, tabs.length)}, minmax(0, 1fr))` }}
       className="no-print grid gap-1 rounded-2xl border border-zinc-200 bg-white p-1 sm:flex dark:border-zinc-800 dark:bg-zinc-900">
       {tabs.map(([id, label, Icon, count]) => (
         <button key={id} onClick={() => onTab(id)} aria-current={tab === id ? "page" : undefined}
@@ -138,14 +143,42 @@ function Social({ crm, hub, platform, url }: { crm: CrmData; hub: HubData; platf
   );
 }
 
-function WhatsApp({ crm }: { crm: CrmData }) {
-  const [tab, setTab] = useState<"inbox" | "automations">("inbox");
+type WaTab = "overview" | "inbox" | "offers" | "contacts" | "leads" | "templates" | "status" | "settings";
+
+function WhatsApp({ crm, hub }: { crm: CrmData; hub: HubData }) {
+  const [tab, setTab] = useState<WaTab>("overview");
+  const unread = crm.conversations.reduce((n, c) => n + c.unread, 0);
+  const handoff = hub.leads.filter((l) => l.platform === "whatsapp" && l.handoff && l.status === "new").length;
+  const alerts = Object.keys(hub.wa.settings.templateAlerts).length;
+  const todo: [string, WaTab][] = [
+    ...(handoff ? [[`${handoff} chat${handoff > 1 ? "s" : ""} need a person`, "leads"] as [string, WaTab]] : []),
+    ...(unread ? [[`${unread} unread message${unread > 1 ? "s" : ""}`, "inbox"] as [string, WaTab]] : []),
+    ...(alerts ? [[`${alerts} template${alerts > 1 ? "s" : ""} paused or rejected`, "templates"] as [string, WaTab]] : []),
+    ...(hub.wa.settings.quality === "YELLOW" || hub.wa.settings.quality === "RED" ? [[`Number quality ${hub.wa.settings.quality}: offers paused`, "overview"] as [string, WaTab]] : []),
+  ];
   return (
     <div className="space-y-4">
-      <Tabs tabs={[["inbox", "Inbox", MessageSquare], ["automations", "Automations", Zap]]} tab={tab} onTab={setTab} />
-      {tab === "inbox" && <InboxView data={crm} channel="whatsapp" />}
-      {tab === "automations" && <AutomationPanel automations={crm.settings.automations} rules={crm.settings.whatsapp.rules} templates={crm.templates} />}
-      <p className="text-xs text-zinc-500">Customers, campaigns and templates are in <Link href="/admin/crm" className="font-medium underline">CRM</Link>.</p>
+      {todo.length > 0 && (
+        <div className="no-print flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-2 text-sm dark:border-amber-900/50 dark:bg-amber-950/30">
+          <span className="px-1 font-medium">Needs you:</span>
+          {todo.map(([text, t]) => <button key={text} onClick={() => setTab(t)} className="chip">{text}<ChevronRight className="size-3.5" /></button>)}
+        </div>
+      )}
+      <SafetyBar hub={hub} whatsapp />
+      <Tabs tabs={[["overview", "Overview", LayoutDashboard], ["inbox", "Inbox", MessageSquare, unread], ["offers", "Offers", Megaphone], ["contacts", "Contacts", Users], ["leads", "Leads", Bot, handoff], ["templates", "Templates", FileText, alerts], ["status", "Status", CalendarDays], ["settings", "Settings", Settings]]} tab={tab} onTab={setTab} />
+      {tab === "overview" && <WaOverview crm={crm} hub={hub} onTab={(t) => setTab(t as WaTab)} />}
+      {tab === "inbox" && (
+        <>
+          <p className="flex items-start gap-2 rounded-2xl bg-sky-500/10 px-3 py-2 text-xs text-sky-900 dark:text-sky-200"><Clock className="mt-0.5 size-3.5 shrink-0" />You can type freely for 24 hours after the customer&apos;s last message. After that WhatsApp allows only approved templates.</p>
+          <InboxView data={crm} channel="whatsapp" />
+        </>
+      )}
+      {tab === "offers" && <WaOffers crm={crm} hub={hub} onTab={(t) => setTab(t as WaTab)} />}
+      {tab === "contacts" && <WaContacts hub={hub} />}
+      {tab === "leads" && <LeadsPanel leads={hub.leads} platform="whatsapp" />}
+      {tab === "templates" && <WaTemplates crm={crm} hub={hub} />}
+      {tab === "status" && <WaStatus hub={hub} />}
+      {tab === "settings" && <WaSettings crm={crm} hub={hub} />}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 /** Instagram, Facebook and WhatsApp marks drawn inline: lucide has no brand icons and three logos are not worth a dependency. */
-export function BrandIcon({ id, className = "size-10" }: { id: "instagram" | "facebook" | "whatsapp"; className?: string }) {
+export function BrandIcon({ id, className = "size-10" }: { id: "instagram" | "facebook" | "whatsapp" | "youtube"; className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={`shrink-0 ${className}`} aria-hidden="true">
       {id === "instagram" && (
@@ -17,6 +17,12 @@ export function BrandIcon({ id, className = "size-10" }: { id: "instagram" | "fa
           <rect x="5.4" y="5.4" width="13.2" height="13.2" rx="4" fill="none" stroke="#fff" strokeWidth="1.6" />
           <circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" strokeWidth="1.6" />
           <circle cx="15.8" cy="8.2" r="0.95" fill="#fff" />
+        </>
+      )}
+      {id === "youtube" && (
+        <>
+          <rect width="24" height="24" rx="6" fill="#ff0000" />
+          <path fill="#fff" d="M9.6 7.8v8.4l7-4.2z" />
         </>
       )}
       {id === "facebook" && (

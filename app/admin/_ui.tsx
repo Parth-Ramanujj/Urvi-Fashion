@@ -2,14 +2,14 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { BarChart3, Contact, FolderTree, Crown, Database, HeartHandshake, Images, LayoutDashboard, Palette, MapPinned, Megaphone, MessageSquare, MoreHorizontal, Package, Share2, ShoppingCart, Store, Users, X } from "lucide-react";
+import { BarChart3, Contact, Star, FolderTree, Crown, Database, HeartHandshake, Images, LayoutDashboard, Palette, MapPinned, Megaphone, MessageSquare, MoreHorizontal, Package, Share2, ShoppingCart, Store, Users, X } from "lucide-react";
 import { useApp } from "@/components/Providers";
 
 type NavLink = readonly [href: string, label: string, icon: typeof Store];
 const GROUPS: [string, NavLink[]][] = [
   ["Overview", [["/admin", "Dashboard", LayoutDashboard], ["/admin/analytics", "Analytics", BarChart3]]],
   ["Sales", [["/admin/orders", "Orders", ShoppingCart], ["/admin/products", "Products", Package], ["/admin/categories", "Categories", FolderTree], ["/admin/delivery", "Delivery", MapPinned]]],
-  ["Customers", [["/admin/customers", "Customers", Users], ["/admin/retention", "Retention", HeartHandshake], ["/admin/membership", "Membership", Crown], ["/admin/support", "Support", MessageSquare], ["/admin/crm", "CRM", Contact], ["/admin/social", "Social media", Share2]]],
+  ["Customers", [["/admin/customers", "Customers", Users], ["/admin/retention", "Retention", HeartHandshake], ["/admin/membership", "Membership", Crown], ["/admin/support", "Support", MessageSquare], ["/admin/reviews", "Reviews", Star], ["/admin/crm", "CRM", Contact], ["/admin/social", "Social media", Share2]]],
   ["Store", [["/admin/marketing", "Marketing", Megaphone], ["/admin/branding", "Branding", Palette], ["/admin/banners", "Banners", Images], ["/admin/database", "Database", Database]]],
 ];
 const LINKS = GROUPS.flatMap(([, links]) => links);

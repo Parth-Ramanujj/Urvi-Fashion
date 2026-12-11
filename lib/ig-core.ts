@@ -65,6 +65,12 @@ export function classifyComment(text: string): CommentClass {
 
 /** Complaint, refund, legal, medical, angry or abusive: a person must approve any reply. */
 export const isSensitive = (text: string) => has(text, ABUSE) || has(text, COMPLAINT) || has(text, SENSITIVE);
+/** "@Priya.Shah", "instagram.com/priya.shah/" → "priya.shah"; "" when it is not a valid Instagram username. */
+export function igHandle(input: string): string {
+  const h = input.trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/[/?#].*$/, "").toLowerCase();
+  return /^(?!.*\.\.)(?!\.)[a-z0-9._]{1,30}(?<!\.)$/.test(h) ? h : "";
+}
+
 export const wantsStop = (text: string) => has(text, ["stop", "unsubscribe", "bandh karo", "band karo", "dont message", "don't message", "no more messages"]);
 export const wantsHuman = (text: string) => has(text, ["human", "agent", "real person", "talk to someone", "customer care", "call me", "manas", "insaan", "owner"]);
 /** Influencer / sponsored content must carry Instagram's paid-partnership label. */
@@ -155,6 +161,25 @@ function best<K extends string | number>(media: IgMedia[], key: (m: IgMedia) => 
 }
 
 /** Weekly (7) or monthly (30) report from stored insights, compared with the period before it. */
+interface EngMsg { channel: string; direction: string; from?: string; contactName?: string; automation?: string; label?: string; createdAt: number; igFollows?: boolean }
+
+/** One Instagram user's activity with us: comments, DMs, story mentions and the latest follow status from Instagram. */
+export function igEngagement(msgs: EngMsg[], handle: string) {
+  const mine = msgs.filter((m) => m.channel === "instagram" && m.direction === "in" && !!handle && m.contactName?.toLowerCase().replace(/^@/, "") === handle);
+  const comments = mine.filter((m) => m.automation === "comment").length;
+  const mentions = mine.filter((m) => m.label === "story_mention").length;
+  const dms = mine.length - comments - mentions;
+  const follow = mine.filter((m) => m.igFollows !== undefined).sort((a, b) => b.createdAt - a.createdAt)[0];
+  return {
+    comments, dms, mentions,
+    // Weighted: a DM or a story mention is a stronger signal than a comment.
+    score: comments + dms * 2 + mentions * 3,
+    lastAt: mine.reduce((t, m) => Math.max(t, m.createdAt), 0) || null,
+    follows: follow ? { ok: follow.igFollows!, at: follow.createdAt } : null,
+  };
+}
+export type IgEngagement = ReturnType<typeof igEngagement>;
+
 export function buildReport(daily: IgDaily[], media: IgMedia[], days: number, now: number): IgReport {
   const from = now - days * DAY, prevFrom = from - days * DAY;
   const posts = media.filter((m) => m.product !== "STORY");
