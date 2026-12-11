@@ -37,6 +37,13 @@ class _AdminCustomersState extends State<AdminCustomers> {
             _reload();
           },
         ),
+        actions: [
+          IconButton(
+              tooltip: 'Export CSV',
+              onPressed: () => shareCsv(
+                  context, '/admin/customers/export.csv', 'customers'),
+              icon: const Icon(Icons.file_download_outlined)),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),
           child: SizedBox(
@@ -75,8 +82,15 @@ class _AdminCustomersState extends State<AdminCustomers> {
         child: Loader(
           future: _f,
           onRetry: _reload,
-          builder: (list) => ListView.separated(
-            itemCount: (list as List).length,
+          builder: (list) => (list as List).isEmpty
+              ? ListView(children: const [
+                  SizedBox(height: 140),
+                  Icon(Icons.person_search_outlined, size: 48),
+                  SizedBox(height: 12),
+                  Center(child: Text('No people match this search')),
+                ])
+              : ListView.separated(
+            itemCount: list.length,
             separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (_, i) {
               final u = list[i];
@@ -328,6 +342,143 @@ class _AdminCustomerState extends State<AdminCustomer> {
     ]);
   }
 
+  Future<void> _mark(String linkId, bool? ok) async {
+    if (await act(
+        context,
+        () => Api.post('admin/setFollowCheck', [widget.id, linkId, ok]),
+        ok == null
+            ? 'Check cleared'
+            : ok
+                ? 'Marked as following'
+                : 'Marked as not following')) _reload();
+  }
+
+  /// Does this customer follow us? Instagram/Facebook give no API for it, so: their claim, Instagram's own answer
+  /// (from their DMs) and a check by hand per link — same as the website's FollowCard.
+  Widget _follow(Map f, TextTheme t) {
+    final cs = Theme.of(context).colorScheme;
+    const green = Color(0xFF15803D), red = Color(0xFFDC2626), amber = Color(0xFFD97706);
+    final handle = f['handle'] as String?, eng = f['eng'] as Map?;
+    final rows = (f['rows'] as List?) ?? const [];
+    final ig = eng?['follows'] as Map? ??
+        (f['official'] == null
+            ? null
+            : {'ok': f['official']['follows'], 'at': f['official']['at']});
+    Widget stat(String label, String value) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(12)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label,
+                  style: t.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+              Text(value, style: t.titleSmall),
+            ]),
+          ),
+        );
+    return Section(
+      title: 'Follows us?',
+      trailing: handle == null
+          ? Text('No Instagram username', style: t.labelSmall)
+          : TextButton.icon(
+              onPressed: () =>
+                  openUrl(context, 'https://www.instagram.com/$handle/'),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: Text('@$handle')),
+      children: [
+        if (eng != null) ...[
+          Row(children: [
+            stat('Comments', '${eng['comments']}'),
+            const SizedBox(width: 6),
+            stat('DMs', '${eng['dms']}'),
+            const SizedBox(width: 6),
+            stat('Mentions', '${eng['mentions']}'),
+            const SizedBox(width: 6),
+            stat('Last active',
+                eng['lastAt'] == null ? '—' : fmtDate(eng['lastAt'])),
+          ]),
+          const SizedBox(height: 10),
+        ],
+        if (ig != null) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+                color: (ig['ok'] == true ? green : red).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              Icon(ig['ok'] == true ? Icons.verified : Icons.person_off_outlined,
+                  size: 18, color: ig['ok'] == true ? green : red),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                    'Instagram says: ${ig['ok'] == true ? 'follows you' : 'does not follow you'} (checked ${fmtDate(ig['at'])} when they sent a DM)',
+                    style: t.bodySmall
+                        ?.copyWith(color: ig['ok'] == true ? green : red)),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 6),
+        ],
+        if (rows.isEmpty)
+          Text('No social links set up. Add them in Retention → Follow reward.',
+              style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+        for (final r in rows) ...[
+          const Divider(height: 16),
+          Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${r['label']}', style: t.titleSmall),
+                const SizedBox(height: 4),
+                r['check'] != null
+                    ? Pill(
+                        '${r['check']['ok'] == true ? 'Follows ✓' : 'Not following'} · ${fmtDate(r['check']['at'])} by ${r['check']['by']}',
+                        r['check']['ok'] == true ? green : red)
+                    : r['claimed'] == true
+                        ? const Pill('Says followed · not checked', amber)
+                        : Pill('Not claimed', cs.onSurfaceVariant),
+              ]),
+            ),
+            if ('${r['url'] ?? ''}'.isNotEmpty)
+              IconButton(
+                  tooltip: 'Open ${r['label']}',
+                  onPressed: () => openUrl(context, '${r['url']}'),
+                  icon: const Icon(Icons.open_in_new, size: 20)),
+          ]),
+          const SizedBox(height: 6),
+          r['check'] != null
+              ? Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                      onPressed: () => _mark('${r['id']}', null),
+                      icon: const Icon(Icons.undo, size: 18),
+                      label: const Text('Clear check')),
+                )
+              : Row(children: [
+                  Expanded(
+                      child: OutlinedButton.icon(
+                          onPressed: () => _mark('${r['id']}', true),
+                          icon: const Icon(Icons.check, color: green, size: 18),
+                          label: const Text('Following'))),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: OutlinedButton.icon(
+                          onPressed: () => _mark('${r['id']}', false),
+                          icon: const Icon(Icons.close, color: red, size: 18),
+                          label: const Text('Not following'))),
+                ]),
+        ],
+        const SizedBox(height: 10),
+        Text(
+            'Instagram tells us if someone follows you only after they DM you. For everyone else, open the profile, check in the app, then mark it here.',
+            style: t.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Customer')),
@@ -407,6 +558,7 @@ class _AdminCustomerState extends State<AdminCustomer> {
                     ]),
                   ]),
                 if (u['role'] == 'customer') _crm(u, t),
+                if (d['follow'] != null) _follow(d['follow'], t),
                 if (!me)
                   Section(title: 'Account', children: [
                     DropdownButtonFormField<String>(

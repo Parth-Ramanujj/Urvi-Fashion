@@ -153,6 +153,33 @@ class Api {
     return r.bodyBytes;
   }
 
+  /// Raw bytes POSTed to a signed-in site route (YouTube upload pieces). The route checks that Origin matches its host.
+  /// Returns the decoded JSON; a non-2xx reply throws its `error` text.
+  static Future<Map> postBytes(String path, List<int> bytes) async {
+    http.Response r;
+    try {
+      r = await _client
+          .post(Uri.parse('$apiBase$path'),
+              headers: {
+                'content-type': 'application/octet-stream',
+                'origin': apiBase,
+                if (_session != null) 'cookie': 'th_session=$_session',
+              },
+              body: bytes)
+          .timeout(const Duration(minutes: 3));
+    } catch (_) {
+      throw ApiError('The connection dropped. Press Continue to carry on.',
+          offline: true);
+    }
+    Object? body;
+    try {
+      body = jsonDecode(utf8.decode(r.bodyBytes));
+    } catch (_) {}
+    if (body is! Map) throw ApiError('Unexpected server reply (${r.statusCode})');
+    if (r.statusCode >= 300) throw ApiError('${body['error'] ?? 'Upload failed'}');
+    return body;
+  }
+
   /// On logout: drop saved personal pages (orders, profile) so the next person on this phone can't see them.
   static Future<void> clearPrivateCache() async {
     for (final k in prefs

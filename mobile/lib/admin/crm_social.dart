@@ -313,7 +313,7 @@ class _PostFormState extends State<_PostForm> {
         {
           'fields': <String, String>{},
           'files': {
-            'file': [url]
+            'file': [await jpegDataUrl(url)]
           }
         }
       ]);

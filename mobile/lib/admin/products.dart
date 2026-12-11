@@ -11,13 +11,16 @@ import '../widgets.dart';
 import 'common.dart';
 
 class AdminProducts extends StatefulWidget {
-  const AdminProducts({super.key});
+  /// Starting filter: '', 'active', 'low', 'out' or 'archived'.
+  final String status;
+  const AdminProducts({super.key, this.status = ''});
   @override
   State<AdminProducts> createState() => _AdminProductsState();
 }
 
 class _AdminProductsState extends State<AdminProducts> {
-  String q = '', category = '', status = '';
+  String q = '', category = '';
+  late String status = widget.status;
   late Future<dynamic> _f = _load();
   Future<dynamic> _load() => Api.get(
       'admin/products', {'q': q, 'category': category, 'status': status});

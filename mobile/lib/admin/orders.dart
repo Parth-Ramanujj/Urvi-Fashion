@@ -18,17 +18,66 @@ const _tabs = [
 
 class AdminOrders extends StatefulWidget {
   final String initial;
-  const AdminOrders({super.key, this.initial = ''});
+
+  /// Pre-filled search (e.g. an order ref opened from admin search).
+  final String query;
+  const AdminOrders({super.key, this.initial = '', this.query = ''});
   @override
   State<AdminOrders> createState() => _AdminOrdersState();
 }
 
 class _AdminOrdersState extends State<AdminOrders> {
   late String tab = widget.initial;
-  String q = '';
+  late String q = widget.query;
+  late final _search = TextEditingController(text: widget.query);
   late Future<dynamic> _f = _load();
   Future<dynamic> _load() => Api.get('admin/orders', {'status': tab, 'q': q});
   void _reload() => setState(() { _f = _load(); });
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _export() async {
+    final days = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+            child: Text('Export orders as CSV',
+                style: Theme.of(s).textTheme.titleLarge),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+                'One row per order with items, GST, payment and tracking — for accounts and GST filing.',
+                textAlign: TextAlign.center,
+                style: Theme.of(s).textTheme.bodySmall),
+          ),
+          for (final (d, label) in const [
+            (7, 'Last 7 days'),
+            (30, 'Last 30 days'),
+            (90, 'Last 90 days'),
+            (0, 'All orders'),
+          ])
+            ListTile(
+              leading: Icon(d == 0 ? Icons.all_inclusive : Icons.date_range),
+              title: Text(label),
+              trailing: const Icon(Icons.download_outlined),
+              onTap: () => Navigator.pop(s, d),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (days == null || !mounted) return;
+    await shareCsv(context, '/admin/orders/export.csv${days > 0 ? '?days=$days' : ''}',
+        days > 0 ? 'orders-last-${days}d' : 'orders-all');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +85,7 @@ class _AdminOrdersState extends State<AdminOrders> {
     return Scaffold(
       appBar: AppBar(
         title: TextField(
+          controller: _search,
           decoration: const InputDecoration(
               hintText: 'Search ref, name, phone',
               prefixIcon: Icon(Icons.search),
@@ -46,6 +96,12 @@ class _AdminOrdersState extends State<AdminOrders> {
             _reload();
           },
         ),
+        actions: [
+          IconButton(
+              tooltip: 'Export CSV',
+              onPressed: _export,
+              icon: const Icon(Icons.file_download_outlined)),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),
           child: SizedBox(

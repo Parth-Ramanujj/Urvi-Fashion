@@ -11,6 +11,9 @@ import { flashActive, unitPrice } from "@/lib/pricing";
 import { activePlan, lifetimeSpend, tierOf } from "@/lib/retention-core";
 import * as RA from "@/lib/retention-admin";
 import { analyticsData } from "@/app/admin/analytics/data";
+import { dashboardStats, rangeOf } from "@/app/admin/dashboard";
+import { hubData } from "@/app/admin/social/data";
+import { igEngagement } from "@/lib/ig-core";
 import { crmData } from "@/app/admin/crm/data";
 import { databaseData } from "@/app/admin/database/data";
 import { deliveryData } from "@/app/admin/delivery/data";
@@ -21,6 +24,9 @@ import * as CRM_META from "@/lib/crm/meta-actions";
 import * as CRM_SETTINGS from "@/lib/crm/settings-actions";
 import * as CRM_SOCIAL from "@/lib/crm/social-actions";
 import * as CRM_WHATSAPP from "@/lib/crm/whatsapp-actions";
+import * as CRM_AGENT from "@/lib/crm/agent-actions";
+import * as CRM_WA from "@/lib/crm/wa-actions";
+import * as CRM_YT from "@/lib/crm/yt-actions";
 import { getCategories, STATUS_LABEL } from "@/lib/server-utils";
 import { ALL_SIZES, ART_KINDS, FLOW, type Order } from "@/lib/types";
 
@@ -34,41 +40,28 @@ const orderView = (o: Order, names: Map<string, string>) => ({
 });
 
 const GETS: Record<string, (q: URLSearchParams) => unknown> = {
-  dashboard() {
-    const d = db(), now = Date.now(), day = 86_400_000;
-    const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
-    const ok = d.orders.filter(counted);
-    const sales = ok.reduce((s, o) => s + o.totals.total, 0);
-    const rev = (from: number, to: number) => ok.filter((o) => o.createdAt >= from && o.createdAt < to).reduce((s, o) => s + o.totals.total, 0);
-    const last14 = rev(now - 14 * day, now + 1), prev14 = rev(now - 28 * day, now - 14 * day);
-    const days = Array.from({ length: 14 }, (_, i) => {
-      const start = new Date(midnight.getTime() - (13 - i) * day).getTime();
-      const os = ok.filter((o) => o.createdAt >= start && o.createdAt < start + day);
-      return { day: start, revenue: os.reduce((s, o) => s + o.totals.total, 0), orders: os.length };
-    });
-    const top = new Map<string, { name: string; image: string; revenue: number; qty: number }>();
-    for (const o of ok) for (const it of o.items) {
-      const t = top.get(it.productId) ?? { name: it.name, image: it.image, revenue: 0, qty: 0 };
-      t.revenue += it.price * it.qty; t.qty += it.qty; top.set(it.productId, t);
-    }
+  /** Same numbers as the website dashboard (app/admin/dashboard.ts), with product rows trimmed for the phone. */
+  dashboard(q) {
+    const d = db(), st = dashboardStats(d, rangeOf(q.get("range") ?? undefined));
     const names = new Map(d.users.map((u) => [u.id, u.name]));
+    const img = (p: { colors: { images: string[] }[] }) => p.colors[0]?.images[0];
     return {
-      sales, orders: d.orders.length, toPack: d.orders.filter((o) => o.status === "placed").length,
-      activeUsers: d.users.filter((u) => (u.lastActiveAt ?? 0) > now - 30 * day).length, users: d.users.length,
-      aov: ok.length ? Math.round(sales / ok.length) : 0, growth: prev14 ? Math.round(((last14 - prev14) / prev14) * 100) : null,
-      today: {
-        orders: d.orders.filter((o) => o.createdAt >= midnight.getTime()).length,
-        revenue: ok.filter((o) => o.createdAt >= midnight.getTime()).reduce((s, o) => s + o.totals.total, 0),
-        returns: d.orders.filter((o) => ["return_requested", "exchange_requested"].includes(o.status)).length,
-      },
-      days,
-      byStatus: Object.entries(STATUS_LABEL).map(([k, label]) => ({ status: k, label, count: d.orders.filter((o) => o.status === k).length })).filter((x) => x.count),
-      lowStock: d.products.filter((p) => p.active).flatMap((p) => p.variants.filter((v) => v.stock <= 3).map((v) => ({ productId: p.id, name: p.name, image: p.colors.find((c) => c.name === v.color)?.images[0] ?? p.colors[0]?.images[0], sku: v.sku, color: v.color, size: v.size, stock: v.stock })))
-        .sort((a, b) => a.stock - b.stock).slice(0, 20),
-      recent: [...d.orders].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8).map((o) => orderView(o, names)),
-      top: [...top.entries()].map(([id, t]) => ({ id, ...t })).sort((a, b) => b.revenue - a.revenue).slice(0, 5),
+      ...st,
+      topProducts: st.topProducts.map(({ p, qty, revenue }) => ({ id: p!.id, name: p!.name, image: img(p!), qty, revenue })),
+      low: st.low.slice(0, 20).map(({ p, v }) => ({ productId: p.id, name: p.name, image: p.colors.find((c) => c.name === v.color)?.images[0] ?? img(p), sku: v.sku, color: v.color, size: v.size, stock: v.stock })),
+      recent: st.recent.map((o) => orderView(o, names)),
     };
   },
+
+  reviews(q) {
+    const d = db(), stars = q.get("stars") ?? "";
+    const products = new Map(d.products.map((p) => [p.id, p]));
+    return [...d.reviews].sort((a, b) => b.createdAt - a.createdAt)
+      .filter((r) => !stars || (stars === "low" ? r.rating <= 2 : String(r.rating) === stars)).slice(0, 200)
+      .map((r) => { const p = products.get(r.productId); return { ...r, product: p ? { id: p.id, name: p.name, image: p.colors[0]?.images[0] } : null }; });
+  },
+
+  social: () => hubData(),
 
   orders(q) {
     const d = db(), tab = q.get("status") ?? "", text = (q.get("q") ?? "").trim().toLowerCase();
@@ -154,6 +147,13 @@ const GETS: Record<string, (q: URLSearchParams) => unknown> = {
       },
       orders: mine.slice(0, 25).map((o) => orderView(o, names)),
       ledger: d.coinLedger.filter((e) => e.userId === u.id).sort((a, b) => b.at - a.at).slice(0, 20),
+      // Same as the website's FollowCard: their claim, Instagram's own answer and the admin's hand check per link.
+      follow: u.role !== "customer" ? null : {
+        handle: u.igHandle ?? null,
+        eng: u.igHandle ? igEngagement(d.integrationMessages ?? [], u.igHandle) : null,
+        official: u.igOfficial ?? null,
+        rows: (d.retention.social?.links ?? []).map((l) => ({ id: l.id, label: l.label, url: l.url, claimed: !!u.socialClaimed?.includes(l.id), check: u.followChecks?.[l.id] ?? null })),
+      },
     };
   },
 
@@ -231,12 +231,13 @@ const POSTS = {
   adminReplyTicket: AA.adminReplyTicket, saveCoupon: AA.saveCoupon, setCouponActive: AA.setCouponActive, deleteCoupon: AA.deleteCoupon,
   createFlashSale: AA.createFlashSale, endFlashSale: AA.endFlashSale, sendCampaign: AA.sendCampaign,
   adjustCoins: RA.adjustCoins, sendPersonalCoupon: AX.sendPersonalCoupon, createDeliveryPartner: AX.createDeliveryPartner, setRiderCity: AX.setRiderCity,
-  bulkImportProducts: AA.bulkImportProducts,
+  bulkImportProducts: AA.bulkImportProducts, setFollowCheck: AA.setFollowCheck, deleteReview: AA.deleteReview, adminSearch: AX.adminSearch,
   saveMembership: AX.saveMembership, extendMembership: AX.extendMembership, cancelMembership: AX.cancelMembership,
   saveDeliverySettings: AX.saveDeliverySettings,
   saveRetentionSettings: RA.saveRetentionSettings, sendSegmentOffer: RA.sendSegmentOffer, remindAbandonedCarts: RA.remindAbandonedCarts,
   ...CRM_CAMPAIGN, ...CRM_META, ...CRM_SETTINGS, ...CRM_WHATSAPP,
   ...CRM_SOCIAL, uploadPostMedia: (i: FormInput) => CRM_SOCIAL.uploadPostMedia(toForm(i)),
+  ...CRM_AGENT, ...CRM_WA, ...CRM_YT, saveYtThumb: (i: FormInput) => CRM_YT.saveYtThumb(toForm(i)),
 } as Record<string, (...args: never[]) => Promise<unknown>>;
 
 async function admin() {

@@ -1,8 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../api.dart';
 import '../widgets.dart';
 
 // Shared bits for the admin screens.
@@ -27,12 +31,38 @@ Future<bool> act(BuildContext context, Future<dynamic> Function() call,
   }
 }
 
+/// Downloads a website CSV export (same login cookie, not cached) and opens the share sheet to save or send it.
+Future<bool> shareCsv(BuildContext context, String path, String name) =>
+    act(context, () async {
+      final file = '$name-${DateTime.now().toIso8601String().substring(0, 10)}.csv';
+      final bytes = Uint8List.fromList(await Api.download(path));
+      await SharePlus.instance.share(ShareParams(
+          files: [XFile.fromData(bytes, mimeType: 'text/csv', name: file)],
+          fileNameOverrides: [file]));
+    });
+
 /// Picked phone photo → data URL the admin API turns back into an uploaded file.
 Future<String> dataUrl(XFile f) async {
   final ext = f.path.toLowerCase().endsWith('.png')
       ? 'png'
       : (f.path.toLowerCase().endsWith('.webp') ? 'webp' : 'jpeg');
   return 'data:image/$ext;base64,${base64Encode(await f.readAsBytes())}';
+}
+
+/// Instagram's API accepts only JPEG, so post photos (PNG/WEBP picks, drawn promo images) are re-encoded first.
+Future<String> jpegDataUrl(String url) async {
+  final m = RegExp(r'^data:image/([a-z]+);base64,(.+)$').firstMatch(url);
+  if (m == null || m.group(1) == 'jpeg') return url;
+  final jpg = await compute(_toJpeg, base64Decode(m.group(2)!));
+  return jpg == null ? url : 'data:image/jpeg;base64,${base64Encode(jpg)}';
+}
+
+Uint8List? _toJpeg(Uint8List bytes) {
+  final i = img.decodeImage(bytes);
+  if (i == null) return null;
+  // JPEG has no transparency: put see-through parts on white instead of black.
+  final flat = img.Image(width: i.width, height: i.height)..clear(img.ColorRgb8(255, 255, 255));
+  return img.encodeJpg(img.compositeImage(flat, i), quality: 90);
 }
 
 Future<List<XFile>> pickPhotos({int max = 8}) async =>
