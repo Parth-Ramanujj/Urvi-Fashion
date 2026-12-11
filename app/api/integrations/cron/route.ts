@@ -19,7 +19,8 @@ async function run(req: Request) {
   if (!authorized(req)) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   try {
     const result = await runIntegrationCron();
-    return NextResponse.json({ ok: true, ...result });
+    const ok = !result.failedSteps.length;
+    return NextResponse.json({ ok, ...result }, { status: ok ? 200 : 500 });
   } catch (e) {
     console.error("[integration cron]", e);
     return NextResponse.json({ ok: false, error: "Cron failed" }, { status: 500 });

@@ -416,16 +416,21 @@ export async function queueAbandonedCarts(): Promise<number> {
 
 /** Protected cron entry point: queue due reminders, then flush the outbox. */
 export async function runIntegrationCron() {
-  const abandoned = await queueAbandonedCarts();
-  const delivery = await deliverQueuedMessages(50);
-  const posts = await publishDuePosts();
+  // Every step runs even if an earlier one fails (one Meta/YouTube error used to stop message delivery and posts);
+  // failed step names are returned so the cron route can still answer 500 and the scheduler shows a failure.
+  const failed: string[] = [];
+  const step = <T,>(name: string, fallback: T, fn: () => Promise<T>) =>
+    fn().catch((e) => { console.error(`[integration cron] ${name}`, metaErrorText(e)); failed.push(name); return fallback; });
+  const abandoned = await step("abandoned carts", 0, queueAbandonedCarts);
+  const delivery = await step("message delivery", { sent: 0, failed: 0, pending: 0 }, () => deliverQueuedMessages(50));
+  const posts = await step("scheduled posts", 0, publishDuePosts);
   // Instagram insights are best-effort: a Meta error here must not stop message delivery.
   const insights = await syncInstagram().then((r) => r?.media ?? 0).catch((e) => { console.error("[instagram sync]", metaErrorText(e)); return 0; });
   await syncWaHealth().catch((e) => console.error("[whatsapp health]", metaErrorText(e)));
-  const purged = await mutate((d) => purgeOldChats(d));
+  const purged = await step("chat purge", 0, () => mutate((d) => purgeOldChats(d)));
   await remindStatus().catch(() => {});
-  await ytDaily();
-  return { abandoned, ...delivery, posts, insights, purged };
+  await step("youtube daily", undefined, ytDaily);
+  return { abandoned, ...delivery, posts, insights, purged, failedSteps: failed };
 }
 
 /** Once a day: tell the owner what to post on WhatsApp Status today (Status has no official posting API). */

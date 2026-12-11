@@ -14,7 +14,7 @@ import ProductImage from "../ProductImage";
 
 type P = Product & { off: number };
 
-export default function ProductView({ p, initialColor, measurements }: { p: P; initialColor: string; measurements: Measurements | null }) {
+export default function ProductView({ p, initialColor, measurements, freeAbove = DELIVERY.standard.freeAbove }: { p: P; initialColor: string; measurements: Measurements | null; freeAbove?: number }) {
   const { addToCart, setCartOpen, wishlist, toggleWish, toast, t, user, features } = useApp();
   const router = useRouter();
   const [alerted, setAlerted] = useState<string[]>([]);
@@ -144,7 +144,7 @@ export default function ProductView({ p, initialColor, measurements }: { p: P; i
 
         <div className="mt-6 grid gap-2 rounded-2xl bg-zinc-50 p-4 text-sm dark:bg-zinc-900">
           <p className="flex items-center gap-2"><Truck className="size-4" />Standard delivery in {DELIVERY.standard.days.join("–")} days · Express in {DELIVERY.express.days.join("–")} days</p>
-          <p className="text-zinc-500">Free delivery over ₹{DELIVERY.standard.freeAbove} · {RETURN_WINDOW_DAYS}-day easy returns & exchanges · Cash on Delivery available</p>
+          <p className="text-zinc-500">{freeAbove > 0 && <>Free delivery over ₹{freeAbove} · </>}{RETURN_WINDOW_DAYS}-day easy returns & exchanges · Cash on Delivery on eligible addresses</p>
         </div>
 
         <div className="mt-6 divide-y divide-zinc-200 border-y border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">

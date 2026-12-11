@@ -367,9 +367,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   if (dq?['cod'] != false)
                     const RadioListTile<String>(
                         value: 'cod', title: Text('Cash on delivery')),
-                  const RadioListTile<String>(value: 'upi', title: Text('UPI')),
-                  const RadioListTile<String>(
-                      value: 'card', title: Text('Credit / Debit card')),
+                  // Online payment is simulated until a gateway exists; the server switch decides (missing = old server = shown).
+                  if (app.feature('onlinePay')) ...const [
+                    RadioListTile<String>(value: 'upi', title: Text('UPI')),
+                    RadioListTile<String>(
+                        value: 'card', title: Text('Credit / Debit card')),
+                  ],
                 ]),
               ),
               if (q['coins'] != null && q['coins']['usable'] > 0)

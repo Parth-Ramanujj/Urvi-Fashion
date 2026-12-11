@@ -93,7 +93,7 @@ export async function saveUpload(f: unknown) {
     body.append("timestamp", String(ts));
     body.append("folder", folder);
     body.append("signature", sig);
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`, { method: "POST", body }).catch(() => null);
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`, { method: "POST", body, signal: AbortSignal.timeout(60_000) }).catch(() => null);
     if (!res) fail("Could not reach Cloudinary to upload image");
     const data = await res.json().catch(() => ({})) as { secure_url?: string; error?: { message?: string } };
     if (!res.ok || !data.secure_url) fail(data.error?.message || "Cloudinary image upload failed");

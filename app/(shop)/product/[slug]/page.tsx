@@ -67,6 +67,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         p={{ ...p, price, off: pctOff(p.mrp, price) }}
         initialColor={p.colors.find((c) => c.name === color)?.name ?? p.colors[0].name}
         measurements={user?.measurements ?? null}
+        freeAbove={db().delivery?.freeAbove}
       />
       <Reviews productId={p.id} rating={p.rating} count={p.ratingCount} reviews={reviews} canReview={!!user} purchased={purchased} title={t("pdp.reviews")} />
       {similar.length > 0 && <Rail title={t("pdp.youMayLike")}><ProductRail items={similar.map(cardData)} /></Rail>}

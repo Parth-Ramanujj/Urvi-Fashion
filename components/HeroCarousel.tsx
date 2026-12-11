@@ -55,14 +55,14 @@ export default function HeroCarousel({ banners }: { banners: Banner[] }) {
                 style={{ background: b.image && !b.fullImage ? b.from : `linear-gradient(115deg, ${b.from} 40%, ${b.to})` }}>
                 {b.fullImage && b.image ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={b.image} alt={b.title || b.eyebrow || "Banner"} className="h-full w-full object-cover" />
+                  <img src={b.image} alt={b.title || b.eyebrow || "Banner"} loading={k === 0 ? "eager" : "lazy"} fetchPriority={k === 0 ? "high" : "auto"} className="h-full w-full object-cover" />
                 ) : (
                   <>
                     <div className="absolute inset-y-0 right-0 w-[50%] md:w-[48%]">
                       <div className={`h-full w-full ${on ? "animate-fade-in" : ""} ${isCutout(b.image) ? "" : "[mask-image:linear-gradient(to_right,transparent,black_28%)]"}`}>
                         {b.image
                           // eslint-disable-next-line @next/next/no-img-element
-                          ? <img src={b.image} alt="" className={`h-full w-full ${isCutout(b.image) ? "object-contain object-bottom md:object-center" : "object-cover object-top"}`} />
+                          ? <img src={b.image} alt="" loading={k === 0 ? "eager" : "lazy"} fetchPriority={k === 0 ? "high" : "auto"} className={`h-full w-full ${isCutout(b.image) ? "object-contain object-bottom md:object-center" : "object-cover object-top"}`} />
                           : <ProductArt kind={b.art.kind} hex={b.art.hex} className="h-full w-full" />}
                       </div>
                     </div>

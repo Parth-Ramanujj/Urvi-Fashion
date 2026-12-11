@@ -10,7 +10,7 @@ import type { PaymentMethod } from "@/lib/types";
 const METHODS: [PaymentMethod, string][] = [["upi", "UPI"], ["card", "Card"], ["netbanking", "Net banking"], ["wallet", "Wallet"]];
 
 export default function BuyPlan({ planId, price, name, renew, color }: { planId: string; price: number; name: string; renew: boolean; color: string }) {
-  const { money, toast } = useApp();
+  const { money, toast, features } = useApp();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<PaymentMethod>("upi");
@@ -25,6 +25,8 @@ export default function BuyPlan({ planId, price, name, renew, color }: { planId:
     toast(renew ? "Membership extended 👑" : `Welcome to ${name}! 👑`);
     router.refresh();
   };
+  // Memberships are online-only; without a payment gateway they can't be sold yet.
+  if (!features.onlinePay) return <button disabled className="btn w-full py-3 text-white opacity-60" style={{ background: color }}>Online payment coming soon</button>;
   return (
     <>
       <button onClick={() => setOpen(true)} className="btn w-full py-3 text-white hover:opacity-90" style={{ background: color }}>{renew ? "Renew & extend" : `Join for ${money(price)}`}</button>

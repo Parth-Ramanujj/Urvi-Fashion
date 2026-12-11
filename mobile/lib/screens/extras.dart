@@ -545,6 +545,12 @@ class _MembershipScreenState extends State<MembershipScreen> {
   void _reload() => setState(() { _f = Api.get('membership'); });
 
   Future<void> _buy(dynamic plan, bool renew) async {
+    // No payment gateway yet: the server switch turns memberships off (missing key = old server = allowed).
+    if (!app.feature('onlinePay')) {
+      toast(context,
+          "Online payment is coming soon, so memberships can't be bought yet.");
+      return;
+    }
     if (app.user == null) {
       final ok = await push<bool>(context, const LoginScreen());
       if (ok != true) return;

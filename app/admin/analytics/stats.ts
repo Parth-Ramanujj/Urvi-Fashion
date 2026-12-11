@@ -16,6 +16,7 @@ export const KINDS: Record<AnalyticsKind, { label: string; group: Exclude<GroupK
   profile_update: { label: "Updated profile", group: "auth" },
   address_save: { label: "Saved address", group: "auth" },
   password_change: { label: "Changed password", group: "auth" },
+  account_delete: { label: "Deleted account", group: "auth" },
   page_view: { label: "Visited page", group: "browse" },
   product_view: { label: "Viewed product", group: "browse" },
   search: { label: "Searched", group: "browse" },

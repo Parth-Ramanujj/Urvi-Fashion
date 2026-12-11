@@ -25,6 +25,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })),
     ...(d.retention.membership?.enabled ? [{ url: `${url}/membership`, changeFrequency: "monthly" as const, priority: 0.4 }] : []),
     { url: `${url}/track`, changeFrequency: "yearly", priority: 0.2 },
-    ...["size-guide", "terms", "privacy"].map((p) => ({ url: `${url}/${p}`, changeFrequency: "yearly" as const, priority: 0.2 })),
+    ...["size-guide", "terms", "privacy", "returns", "contact"].map((p) => ({ url: `${url}/${p}`, changeFrequency: "yearly" as const, priority: 0.2 })),
   ];
 }

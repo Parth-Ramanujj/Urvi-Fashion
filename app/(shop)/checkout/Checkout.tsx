@@ -40,7 +40,7 @@ export default function Checkout({ addresses: initial }: { addresses: Address[] 
   const [addressId, setAddressId] = useState(initial.find((a) => a.isDefault)?.id ?? initial[0]?.id ?? "");
   const [adding, setAdding] = useState(initial.length === 0);
   const [speed, setSpeed] = useState<DeliverySpeed>("standard");
-  const [method, setMethod] = useState<PaymentMethod>("upi");
+  const [method, setMethod] = useState<PaymentMethod>(features.onlinePay ? "upi" : "cod");
   const [coupon, setCoupon] = useState("");
   const [useCoins, setUseCoins] = useState(true);
   const [pay, setPay] = useState({ upi: "", card: "", name: "", exp: "", cvv: "", bank: "", wallet: "" });
@@ -51,7 +51,8 @@ export default function Checkout({ addresses: initial }: { addresses: Address[] 
   const dq = q?.delivery;
   // Fall back to standard / online payment when the chosen city doesn't offer express / COD.
   useEffect(() => { if (dq && !dq.options[speed].available) setSpeed("standard"); }, [dq, speed]);
-  useEffect(() => { if (dq && !dq.cod && method === "cod") setMethod("upi"); }, [dq, method]);
+  useEffect(() => { if (dq && !dq.cod && method === "cod" && features.onlinePay) setMethod("upi"); }, [dq, method, features.onlinePay]);
+  const noMethod = !features.onlinePay && !!dq && !dq.cod; // online pay off (no gateway yet) and this city has no COD
 
   if (cart.length === 0 && !processing) return <div className="mx-auto max-w-7xl px-4"><Empty icon={<ShoppingBag className="size-7" />} title="Your bag is empty"><Link href="/shop" className="btn-primary">Continue shopping</Link></Empty></div>;
 
@@ -141,7 +142,7 @@ export default function Checkout({ addresses: initial }: { addresses: Address[] 
             <section className="space-y-3">
               <h2 className="flex items-center gap-2 text-xl font-semibold"><Lock className="size-5" />Payment</h2>
               <div className="card divide-y divide-zinc-200 overflow-hidden dark:divide-zinc-800">
-                {METHODS.filter((m) => m.k !== "cod" || !dq || dq.cod).map(({ k, label, sub, icon: I }) => (
+                {METHODS.filter((m) => (m.k === "cod" ? !dq || dq.cod : features.onlinePay)).map(({ k, label, sub, icon: I }) => (
                   <div key={k}>
                     <label className={`flex cursor-pointer items-center gap-4 p-4 transition ${method === k ? "bg-zinc-50 dark:bg-zinc-800/50" : ""}`}>
                       <input type="radio" name="method" checked={method === k} onChange={() => setMethod(k)} className="size-4 accent-zinc-900" />
@@ -177,10 +178,11 @@ export default function Checkout({ addresses: initial }: { addresses: Address[] 
                     )}
                   </div>
                 ))}
+                {noMethod && <p role="alert" className="p-4 text-sm text-red-700 dark:text-red-400">Cash on Delivery isn&apos;t available for this address yet, and online payment is coming soon. Please choose another address.</p>}
               </div>
               <div className="flex gap-2">
                 <button onClick={() => setStep(1)} className="btn-ghost">Back</button>
-                <button onClick={submit} disabled={!payValid || blocked || processing || loading} className="btn-brand flex-1 py-3.5 text-base">
+                <button onClick={submit} disabled={!payValid || blocked || processing || loading || noMethod} className="btn-brand flex-1 py-3.5 text-base">
                   <Lock className="size-4" />{method === "cod" ? "Place order" : `Pay ${q ? money(q.totals.total) : ""}`}
                 </button>
               </div>

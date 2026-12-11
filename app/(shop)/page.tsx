@@ -5,13 +5,13 @@ import ProductImage from "@/components/ProductImage";
 import { ProductRail } from "@/components/ProductCard";
 import { Countdown } from "@/components/ui";
 import { cardData, personalRails } from "@/lib/catalog";
-import { activePlan } from "@/lib/retention-core";
+import { activePlan, envSwitch } from "@/lib/retention-core";
 import { memberProgram } from "@/lib/brand";
 import { getBrand, getCategories, getT } from "@/lib/server-utils";
 import { db } from "@/lib/db";
 import { MobileTop } from "@/components/HomeExtras";
 import { currentUser } from "@/lib/auth";
-import { flashActive } from "@/lib/pricing";
+import { flashActive, RETURN_WINDOW_DAYS } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
 export const metadata = { alternates: { canonical: "/" } };
@@ -79,8 +79,8 @@ export default async function Home() {
       <div className="mx-auto mt-12 grid max-w-7xl grid-cols-3 divide-x divide-zinc-200 border-y border-zinc-200 px-0 dark:divide-zinc-800 dark:border-zinc-800 md:mt-16">
         {[
           [Truck, free ? `Free delivery over ₹${free}` : "Fast delivery", "Shipped in 24–48 hrs"],
-          [RotateCcw, "Easy 14-day returns", "Size exchange, no fuss"],
-          [ShieldCheck, "Secure checkout", "UPI, cards & COD"],
+          [RotateCcw, `Easy ${RETURN_WINDOW_DAYS}-day returns`, "Size exchange, no fuss"],
+          [ShieldCheck, "Secure checkout", envSwitch("ONLINE_PAYMENTS") ? "UPI, cards & COD" : "Cash on Delivery"],
         ].map(([I, l, s]) => {
           const Icon = I as typeof Truck;
           return (

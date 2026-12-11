@@ -191,14 +191,13 @@ class Api {
     return body;
   }
 
-  /// On logout: drop saved personal pages (orders, profile) so the next person on this phone can't see them.
+  /// On logout: drop every saved page except the public catalog, so the next person on this phone sees nothing
+  /// personal (orders, rewards, membership, tickets, deliveries, tracking, admin).
+  static final _publicPage = RegExp(r'/api/app/(config|products|product)(\?|$)');
   static Future<void> clearPrivateCache() async {
     for (final k in prefs
         .getKeys()
-        .where((k) =>
-            k.endsWith('/api/app/me') ||
-            k.endsWith('/api/app/orders') ||
-            k.contains('/api/app/admin/'))
+        .where((k) => k.startsWith('cache:') && !_publicPage.hasMatch(k))
         .toList()) {
       await prefs.remove(k);
     }

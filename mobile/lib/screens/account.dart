@@ -185,6 +185,8 @@ class AccountScreen extends StatelessWidget {
                 ]),
               ),
               const SizedBox(height: 12),
+              const Card(child: PolicyLinks()),
+              const SizedBox(height: 12),
               if (contact.values.any((v) => '$v'.isNotEmpty))
                 Card(
                   child: Padding(
@@ -233,9 +235,48 @@ class AccountScreen extends StatelessWidget {
                 icon: const Icon(Icons.logout),
                 label: const Text('Log out'),
               ),
+              if (u['role'] == 'customer')
+                TextButton.icon(
+                  onPressed: () => _deleteAccount(context),
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                  label: const Text('Delete my account',
+                      style: TextStyle(color: Colors.red)),
+                ),
             ]),
       ),
     );
+  }
+}
+
+/// Play Store rule: a customer can delete their account from inside the app (server: deleteAccount).
+Future<void> _deleteAccount(BuildContext context) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Delete your account?'),
+      content: const Text(
+          'This removes your name, email, mobile number, addresses, password, coins and saved details, and signs you out for good. Past orders stay only as required for tax and returns.'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel')),
+        FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Delete')),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  try {
+    await Api.post('deleteAccount', [
+      {'confirm': 'DELETE'}
+    ]);
+    await Api.clearPrivateCache();
+    await app.refresh();
+    if (context.mounted) toast(context, 'Your account has been deleted');
+  } on ApiError catch (e) {
+    if (context.mounted) toast(context, e.message);
   }
 }
 
@@ -610,7 +651,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         style:
                             t.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                   ),
-                if (!signUp && !otp)
+                if (!signUp && !otp && app.feature('otp'))
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
@@ -693,6 +734,24 @@ class _LoginScreenState extends State<LoginScreen> {
                     icon: const Icon(Icons.local_shipping_outlined, size: 18),
                     label: const Text('Track an order without logging in'),
                   ),
+                ),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('By continuing you agree to our',
+                        style: t.labelSmall
+                            ?.copyWith(color: cs.onSurfaceVariant)),
+                    TextButton(
+                        onPressed: () => openUrl(context, '$apiBase/terms'),
+                        child: const Text('Terms')),
+                    Text('&',
+                        style: t.labelSmall
+                            ?.copyWith(color: cs.onSurfaceVariant)),
+                    TextButton(
+                        onPressed: () => openUrl(context, '$apiBase/privacy'),
+                        child: const Text('Privacy policy')),
+                  ],
                 ),
               ]),
         ),

@@ -215,7 +215,7 @@ const POSTS = {
   suggest: A.suggest, productsByIds: A.productsByIds, quote: A.quote, placeOrder: A.placeOrder, cancelOrder: A.cancelOrder,
   requestReturn: A.requestReturn, createTicket: A.createTicket, myNotifications: A.myNotifications, joinWaitlist: A.joinWaitlist,
   syncCart: A.syncCart, savedCart: A.savedCart, markNotificationsRead: A.markNotificationsRead, replyTicket: A.replyTicket,
-  buyMembership: A.buyMembership, claimSocial: A.claimSocial, addReview: review,
+  buyMembership: A.buyMembership, claimSocial: A.claimSocial, addReview: review, deleteAccount: A.deleteAccount,
   // Delivery partner actions (each checks the "delivery" role itself).
   deliveryUpdate, claimDeliveryOrder, addTrackingCheckpoint,
 } as Record<string, (...args: unknown[]) => Promise<unknown>>;

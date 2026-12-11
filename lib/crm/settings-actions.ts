@@ -269,6 +269,7 @@ export async function runCronNow() {
     await requireUser("admin");
     const result = await runIntegrationCron();
     revalidatePath("/admin/crm");
+    if (result.failedSteps.length) fail(`These steps failed: ${result.failedSteps.join(", ")}. The others ran. Check the server log.`);
     return result;
   });
 }

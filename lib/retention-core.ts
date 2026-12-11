@@ -261,6 +261,15 @@ export function features(d: DB) {
   const r = d.retention;
   const f = { coins: r.loyalty.enabled, referral: r.referral.enabled, social: !!r.social?.enabled && !!r.social.links.length, backInStock: r.backInStock.enabled, birthday: !!r.birthday?.enabled,
     membership: !!r.membership?.enabled && r.membership.plans.some((p) => p.active) };
-  return { ...f, rewards: f.coins || f.referral || f.social };
+  return { ...f, rewards: f.coins || f.referral || f.social, onlinePay: envSwitch("ONLINE_PAYMENTS"), otp: envSwitch("OTP_LOGIN") };
 }
+
+/**
+ * Stubs that must not reach real customers: online payment (simulated, no gateway) and phone OTP (no SMS provider).
+ * On in development (demo keeps working), off in production unless the env var is "true" (the fallback to the old behaviour).
+ */
+export const envSwitch = (name: "ONLINE_PAYMENTS" | "OTP_LOGIN") => {
+  const v = process.env[name]?.trim().toLowerCase();
+  return v ? v === "true" : process.env.NODE_ENV !== "production";
+};
 export type Features = ReturnType<typeof features>;

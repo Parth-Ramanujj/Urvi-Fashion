@@ -7,7 +7,7 @@ import { login, register, sendOtp, verifyOtp } from "@/lib/actions";
 import { useApp } from "@/components/Providers";
 
 const ERRORS: Record<string, string> = {
-  google_not_configured: "Google sign-in isn't configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env.local.",
+  google_not_configured: "Google sign-in isn't available yet. Please log in with your email.",
   google_failed: "Google sign-in failed. Please try again.",
   blocked: "This account has been suspended. Contact support.",
 };
@@ -87,11 +87,12 @@ function Login() {
         <h1 className="font-display text-3xl font-bold">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
         <p className="mt-1 text-sm text-zinc-500">{mode === "login" ? "Log in to continue shopping." : "Join in seconds — it's free."}</p>
 
-        <div className="mb-5 mt-6 grid grid-cols-2 rounded-full bg-zinc-100 p-1 dark:bg-zinc-900" role="tablist">
+        {features.otp && <div className="mb-5 mt-6 grid grid-cols-2 rounded-full bg-zinc-100 p-1 dark:bg-zinc-900" role="tablist">
           {([["email", Mail, "Email"], ["phone", Smartphone, "Phone OTP"]] as const).map(([k, I, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setErr(""); }} className={`flex items-center justify-center gap-2 rounded-full py-2 text-sm font-semibold transition ${tab === k ? "bg-white shadow dark:bg-zinc-800" : "text-zinc-500"}`}><I className="size-4" />{l}</button>
           ))}
-        </div>
+        </div>}
+        {!features.otp && <div className="mt-6" />}
 
         {err && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-400">{err}</p>}
 

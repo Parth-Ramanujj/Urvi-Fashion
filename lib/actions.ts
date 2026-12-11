@@ -1,5 +1,5 @@
 "use server";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { ensureIntegrations, phoneDigits, queueAutomation, storeUrl } from "./automation-core";
 import { audit } from "./social-agent";
@@ -10,7 +10,7 @@ import { currentUser, endSession, requireUser, startSession } from "./auth";
 import { deliverInBackground, trackMetaPurchaseInBackground } from "./integrations";
 import { randomInt } from "node:crypto";
 import { hashPassword, hmac, newId, orderRef, safeEqual, verifyPasswordAsync } from "./crypto";
-import { activePlan, creditCoins, grantBirthday, maxRedeemable, newReferralCode } from "./retention-core";
+import { activePlan, creditCoins, envSwitch, grantBirthday, maxRedeemable, newReferralCode } from "./retention-core";
 import { db, mutate } from "./db";
 import { CURRENCIES, LANGS } from "./i18n";
 import { couponDiscount, computeTotals, DELIVERY, memberDiscount, RETURN_WINDOW_DAYS, unitPrice, type DeliverySpeed } from "./pricing";
@@ -30,17 +30,23 @@ function validPhone(p: string) {
 // Phone keyboards/autofill can add spaces, invisible characters or full-width letters to an email.
 const cleanEmail = (v: unknown) => str(v, 160).normalize("NFKC").replace(/[\s​-‍⁠﻿]/g, "").toLowerCase().slice(0, 120);
 const loginAttempts = new Map<string, number[]>();
-function checkLoginRate(email: string) {
-  const now = Date.now();
-  const recent = (loginAttempts.get(email) ?? []).filter((t) => now - t < 15 * 60_000);
-  if (recent.length >= 10) fail("Too many failed login attempts. Please wait 15 minutes and try again.");
-  return recent;
+// Keyed per visitor IP + email, so a stranger can't lock the owner out of their own account by typing it wrong;
+// a per-IP cap stops one visitor spraying many emails, and a high per-email cap still stops a spread-out attack.
+const LOGIN_LIMITS = [["ipmail", 10], ["ip", 50], ["mail", 100]] as const;
+async function loginKeys(email: string) {
+  const h = await headers();
+  const ip = h.get("cf-connecting-ip") || h.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
+  return { ipmail: `${ip}|${email}`, ip: `ip:${ip}`, mail: `mail:${email}` };
 }
-function recordFailedLogin(email: string) {
+const recentFails = (key: string, now: number) => (loginAttempts.get(key) ?? []).filter((t) => now - t < 15 * 60_000);
+async function checkLoginRate(email: string) {
+  const now = Date.now(), keys = await loginKeys(email);
+  if (LOGIN_LIMITS.some(([k, max]) => recentFails(keys[k], now).length >= max)) fail("Too many failed login attempts. Please wait 15 minutes and try again.");
+  return keys;
+}
+function recordFailedLogin(keys: Awaited<ReturnType<typeof loginKeys>>) {
   const now = Date.now();
-  const recent = (loginAttempts.get(email) ?? []).filter((t) => now - t < 15 * 60_000);
-  recent.push(now);
-  loginAttempts.set(email, recent);
+  for (const [k] of LOGIN_LIMITS) loginAttempts.set(keys[k], [...recentFails(keys[k], now), now]);
   // entries are only removed on success, so sweep expired ones before the map grows from email spraying
   if (loginAttempts.size > 5000) for (const [k, ts] of loginAttempts) if (now - ts[ts.length - 1] >= 15 * 60_000) loginAttempts.delete(k);
 }
@@ -93,15 +99,15 @@ export async function register(input: { name: string; email: string; phone: stri
 export async function login(input: { email: string; password: string }) {
   return run(async () => {
     const email = cleanEmail(input.email);
-    checkLoginRate(email);
+    const rateKeys = await checkLoginRate(email);
     const u = db().users.find((x) => x.email === email);
     if (!u || !(await verifyPasswordAsync(String(input.password ?? ""), u.passwordHash))) {
-      recordFailedLogin(email);
+      recordFailedLogin(rateKeys);
       void mutate((d) => recordActivity(d, { kind: "login_failed", userId: u?.id, userName: u?.name ?? email, meta: email })).catch((e) => console.error("[login] activity log failed", e));
       fail("Incorrect email or password");
     }
     if (u!.blocked) fail("This account has been suspended. Contact support.");
-    loginAttempts.delete(email);
+    loginAttempts.delete(rateKeys.ipmail);
     // Bookkeeping only: don't make the user wait on a DB transaction (queued behind other writes) to get signed in.
     void mutate((d) => {
       const user = d.users.find((x) => x.id === u!.id);
@@ -123,6 +129,7 @@ export async function logout() {
 
 export async function sendOtp(phoneRaw: string) {
   return run(async () => {
+    if (!envSwitch("OTP_LOGIN")) fail("Mobile OTP login is not available yet. Please log in with your email and password.");
     const phone = str(phoneRaw, 15).replace(/\D/g, "").slice(-10);
     if (!validPhone(phone)) fail("Enter a valid 10-digit mobile number");
     const prev = db().otps.find((o) => o.phone === phone);
@@ -359,6 +366,8 @@ export async function placeOrder(input: {
   return run(async () => {
     const me = await requireUser();
     if (!["card", "upi", "netbanking", "wallet", "cod"].includes(input.method)) fail("Choose a payment method");
+    // Online payment is simulated until a gateway is wired: never mark an unpaid order "paid" in production.
+    if (input.method !== "cod" && !envSwitch("ONLINE_PAYMENTS")) fail("Online payment is coming soon. Please choose Cash on Delivery.");
     const address = me.addresses.find((a) => a.id === input.addressId);
     if (!address) fail("Choose a delivery address");
     const r = priceLines(input.lines, input.couponCode, input.speed, me, !!input.useCoins, address!.city);
@@ -545,6 +554,7 @@ export async function buyMembership(planId: string, method: PaymentMethod) {
     const plan = r!.plans.find((p) => p.id === planId && p.active);
     if (!plan) fail("This plan is no longer available");
     if (!["card", "upi", "netbanking", "wallet"].includes(method)) fail("Choose an online payment method");
+    if (!envSwitch("ONLINE_PAYMENTS")) fail("Online payment is coming soon, so memberships can't be bought yet.");
     // shortcut: payment is simulated like checkout; confirm via the gateway webhook before activating in production.
     return await mutate((d) => {
       const u = d.users.find((x) => x.id === me.id)!;
@@ -584,6 +594,32 @@ export async function claimSocial(platformId: string, handle?: string) {
       recordActivity(d, { kind: "social_claim", userId: me.id, userName: me.name, meta: link!.label });
       return creditCoins(d, u, s!.coins, `Followed us on ${link!.label}`);
     });
+  });
+}
+
+/* ---------------- Account deletion ---------------- */
+/**
+ * The customer deletes their own account (Google Play rule, DPDP Act). Orders, returns and invoices stay for tax records
+ * but the account is emptied: no email, phone, password, addresses or profile, and it can never sign in again.
+ */
+export async function deleteAccount(input: { confirm: string }) {
+  return run(async () => {
+    const me = await requireUser("customer");
+    if (str(input?.confirm, 10).toUpperCase() !== "DELETE") fail("Type DELETE to confirm");
+    await mutate((d) => {
+      const i = d.users.findIndex((x) => x.id === me.id);
+      if (i < 0) fail("Account not found");
+      const u = d.users[i];
+      // Same id keeps old orders/reviews valid; blocked + new tokenVersion ends every session.
+      d.users[i] = { id: u.id, name: "Deleted user", role: "customer", blocked: true, addresses: [], measurements: {}, createdAt: u.createdAt, lastActiveAt: Date.now(), tokenVersion: (u.tokenVersion ?? 0) + 1, coins: 0 };
+      d.reviews.forEach((r) => { if (r.userId === u.id) r.name = "Customer"; });
+      d.waitlist = d.waitlist.filter((w) => w.userId !== u.id);
+      d.waConsents = (d.waConsents ?? []).filter((c) => c.userId !== u.id);
+      d.integrationMessages = (d.integrationMessages ?? []).filter((m) => !(m.userId === u.id && m.status === "queued"));
+      recordActivity(d, { kind: "account_delete", userId: u.id, userName: "Deleted user" });
+    });
+    await endSession();
+    revalidatePath("/", "layout");
   });
 }
 

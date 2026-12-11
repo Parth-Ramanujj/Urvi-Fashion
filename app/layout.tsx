@@ -12,12 +12,12 @@ import { gujaratiTerms, gujlishTerms, shopSearchTerms } from "@/lib/local-terms"
 import { getBrand, getCategories, prefs, shareImage, siteUrl } from "@/lib/server-utils";
 import "./globals.css";
 
-// All font presets are declared; the browser only downloads the ones the brand's preset actually uses.
-const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
-const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"] });
-const poppins = Poppins({ variable: "--font-poppins", subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
-const playfair = Playfair_Display({ variable: "--font-playfair", subsets: ["latin"] });
-const dmsans = DM_Sans({ variable: "--font-dmsans", subsets: ["latin"] });
+// All font presets are declared; preload: false so the browser downloads only the ones the brand's preset uses (preloading forced all 5).
+const inter = Inter({ variable: "--font-inter", subsets: ["latin"], preload: false });
+const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"], preload: false });
+const poppins = Poppins({ variable: "--font-poppins", subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], preload: false });
+const playfair = Playfair_Display({ variable: "--font-playfair", subsets: ["latin"], preload: false });
+const dmsans = DM_Sans({ variable: "--font-dmsans", subsets: ["latin"], preload: false });
 
 export async function generateMetadata(): Promise<Metadata> {
   const b = getBrand();

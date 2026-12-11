@@ -4,7 +4,7 @@ import { openToken, sealToken } from "../lib/crypto.ts";
 import { commentKind, mergeComments, pctChange, toAnswer, totalsFromRow, ytReportText, rangeNext, shortWarnings, uploadProblems, buildDescription, cleanChapters, cleanHashtags, fitTags, fmtTime, parseTranscript, seoWarnings, tagsLength, auditChannel, brandingUpdate, channelPace, isQuestion, planSlots, formatKeywords, hasChapters, isoSeconds, parseKeywords, quotaCheck, ytBackoff, ytDay, ytRetryable, ytWriteGate, YT_DAILY_UNITS, YT_RESERVE } from "../lib/yt-core.ts";
 import { computeTotals, couponDiscount, unitPrice } from "../lib/pricing.ts";
 import { recommendSize } from "../lib/sizes.ts";
-import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, lifetimeSpend, maxRedeemable, migrate, spendByUser, tierOf } from "../lib/retention-core.ts";
+import { DEFAULT_DELIVERY, DEFAULT_RETENTION as R, envSwitch, lifetimeSpend, maxRedeemable, migrate, spendByUser, tierOf } from "../lib/retention-core.ts";
 import { deliveryFor } from "../lib/delivery.ts";
 import { brandCss, isCoord, isGa4, isPin, palette, verificationCodeOf } from "../lib/brand.ts";
 import { appSecretProof, asciiDigits, hashPassword, verifyPassword, verifyPasswordAsync } from "../lib/crypto.ts";
@@ -545,6 +545,18 @@ for (const bad of ["", "@", "priya shah", ".priya", "priya.", "pri..ya", "a".rep
   const t = totalsFromRow([1200, 600, 95, 30, 5, 80, 10, 4]);
   const text = ytReportText({ at: 0, from: "2026-11-13", to: "2026-12-10", cur: t, prev: totalsFromRow([1000, 500, 90, 10, 2, 50, 5, 1]), daily: [], types: [], top: [{ id: "x", title: "Size guide", views: 700, minutes: 300, avgPct: 40 }], sources: [{ source: "YT_SEARCH", views: 500 }] }, "Threadly", 3);
   assert.ok(text.includes("Views: 1,200 (+20%)") && text.includes("+25") && text.includes("1:35") && text.includes("YouTube search") && text.includes("3 comments"), text);
+}
+
+// Stub switches: off in production unless set to "true"; on in dev; explicit value always wins.
+{
+  const env = process.env as Record<string, string | undefined>, saved = { n: env.NODE_ENV, p: env.ONLINE_PAYMENTS };
+  env.NODE_ENV = "production"; delete env.ONLINE_PAYMENTS;
+  assert.equal(envSwitch("ONLINE_PAYMENTS"), false);
+  env.ONLINE_PAYMENTS = "TRUE"; assert.equal(envSwitch("ONLINE_PAYMENTS"), true);
+  env.NODE_ENV = "development"; env.ONLINE_PAYMENTS = "false"; assert.equal(envSwitch("ONLINE_PAYMENTS"), false);
+  delete env.ONLINE_PAYMENTS; assert.equal(envSwitch("ONLINE_PAYMENTS"), true);
+  if (saved.n === undefined) delete env.NODE_ENV; else env.NODE_ENV = saved.n;
+  if (saved.p === undefined) delete env.ONLINE_PAYMENTS; else env.ONLINE_PAYMENTS = saved.p;
 }
 
 console.log("selfcheck: all passed");

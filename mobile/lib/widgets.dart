@@ -583,6 +583,30 @@ Future<void> openUrl(BuildContext context, String url) async {
   if (!ok && context.mounted) toast(context, 'Could not open $url');
 }
 
+/// Store policies (Play Store needs privacy + terms reachable in the app). Opens the website's pages, so the text
+/// is always the one the owner keeps in Admin → Branding; nothing to update in the app.
+class PolicyLinks extends StatelessWidget {
+  const PolicyLinks({super.key});
+  static const _pages = [
+    (Icons.local_shipping_outlined, 'Returns, refunds & shipping', 'returns'),
+    (Icons.straighten, 'Size guide', 'size-guide'),
+    (Icons.contact_support_outlined, 'Contact us', 'contact'),
+    (Icons.description_outlined, 'Terms of use', 'terms'),
+    (Icons.privacy_tip_outlined, 'Privacy policy', 'privacy'),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        for (final (icon, label, path) in _pages)
+          ListTile(
+            leading: Icon(icon),
+            title: Text(label, style: Theme.of(context).textTheme.titleSmall),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: () => openUrl(context, '$apiBase/$path'),
+          ),
+      ]);
+}
+
 /// White rounded block with an optional title, used to group content on detail screens.
 class Section extends StatelessWidget {
   final String? title;

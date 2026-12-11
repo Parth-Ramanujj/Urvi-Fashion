@@ -661,6 +661,7 @@ export type AnalyticsKind =
   | "profile_update"
   | "address_save"
   | "password_change"
+  | "account_delete"
   | "waitlist_join"
   | "membership_buy"
   | "social_claim"
